@@ -1,0 +1,9 @@
+{
+  "_info": "Lista gestów. 'id' = etykieta w danych, 'name' = napis w demie, 'instruction' = podpowiedź przy nagrywaniu, 'color' = BGR. Klasa 'none' (brak gestu) jest wymagana - uczy model, kiedy NIE reagować.",
+  "none_id": "none",
+  "gestures": [
+    {"id": "none",        "name": "Brak gestu",      "instruction": "Trzymaj reke swobodnie, poruszaj nia lekko, rob przypadkowe ruchy", "color": [160, 160, 160]},
+    {"id": "swipe_left",  "name": "Do przodu",  "instruction": "Po sygnale START wykonaj ruch nadgarstkiem, przesun reke w kierunku drogiej reki",  "color": [200, 0, 200]},
+    {"id": "swipe_right", "name": "Cofnij", "instruction": "Po sygnale START wykonaj silny ruch nadgarstkiem od siebie", "color": [220, 220, 0]}
+  ]
+}
