@@ -19,7 +19,7 @@ class _HandState:
     streak: int = 0
     last_fired_label: str | None = None
     last_fired_t: float = -1e9
-    proba: np.ndarray | None = None
+    attempt: np.ndarray | None = None
 
 
 class GestureRecognizer:
@@ -74,14 +74,14 @@ class GestureRecognizer:
 
         # Okno = ostatnie seq_frames klatek (tyle, ile miała nagrana próbka)
         if len(st.buf) < self.seq_frames:
-            st.proba = None
+            st.attempt = None
             return None
 
         feat = sequence_features(
             np.stack(st.buf), side, aspect, mirrored, self.window_frames
         )[None]
         proba = self.model.predict_proba(feat)[0]
-        st.proba = proba
+        st.attempt = proba
         k = int(np.argmax(proba))
         label, p = self.classes[k], float(proba[k])
 
@@ -107,7 +107,7 @@ class GestureRecognizer:
         return None
 
     def top(self, side: str, k: int = 3) -> list[tuple[str, float]]:
-        p = self.state[side].proba
+        p = self.state[side].attempt
         if p is None:
             return []
         idx = np.argsort(p)[::-1][:k]
