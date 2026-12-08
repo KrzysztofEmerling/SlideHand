@@ -1,4 +1,4 @@
-"""Rozpoznawanie gestów na żywo, osobno dla każdej ręki."""
+"""Live gesture recognition, independently for each hand."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from .model import GestureModel
 
 @dataclass
 class _HandState:
-    buf: deque = field(default_factory=deque)  # surowe landmarki kolejnych klatek
+    buf: deque = field(default_factory=deque)  # raw landmarks from consecutive frames
     last_seen: float = -1e9
     streak_label: str | None = None
     streak: int = 0
@@ -23,11 +23,12 @@ class _HandState:
 
 
 class GestureRecognizer:
-    """Bufor landmarków per ręka + klasyfikacja okna + logika wyzwalania.
+    """Per-hand landmark buffer + window classification + triggering logic.
 
-    Gest jest "wykonany", gdy klasa != brak gestu ma prawdopodobieństwo >= threshold
-    przez min_streak kolejnych klatek. Po wyzwoleniu obowiązuje cooldown; ten sam gest
-    nie wyzwoli się ponownie, dopóki ręka nie przejdzie przez inny stan.
+    A gesture is "triggered" when a class other than the no-gesture class
+    has a probability >= threshold for min_streak consecutive frames.
+    After triggering, a cooldown applies; the same gesture cannot be triggered
+    again until the hand transitions to another state.
     """
 
     def __init__(
@@ -43,7 +44,7 @@ class GestureRecognizer:
         self.classes = model.classes
         self.seq_frames = int(
             model.meta["seq_frames"]
-        )  # tyle klatek miała próbka przy nagrywaniu
+        )  # number of frames in a recorded sample
         self.window_frames = model.meta["window_frames"]
         self.none_id = none_id
         self.threshold = threshold
@@ -62,9 +63,9 @@ class GestureRecognizer:
         aspect: float,
         mirrored: bool = True,
     ) -> str | None:
-        """Dodaje klatkę dla ręki. Zwraca id gestu w chwili jego wyzwolenia, inaczej None."""
+        """Add a frame for the hand. Returns the gesture ID when triggered, otherwise None."""
         st = self.state[side]
-        if t - st.last_seen > self.max_gap:  # ręka zniknęła -> zaczynamy od nowa
+        if t - st.last_seen > self.max_gap:  # hand disappeared -> start over
             st.buf.clear()
             st.streak = 0
             st.streak_label = None
@@ -72,7 +73,7 @@ class GestureRecognizer:
         st.last_seen = t
         st.buf.append(landmarks)
 
-        # Okno = ostatnie seq_frames klatek (tyle, ile miała nagrana próbka)
+        # Window = the last seq_frames frames (same length as a recorded sample)
         if len(st.buf) < self.seq_frames:
             st.attempt = None
             return None
@@ -90,7 +91,7 @@ class GestureRecognizer:
             st.streak_label = None
             if label == self.none_id and p >= self.threshold:
                 st.last_fired_label = (
-                    None  # powrót do neutralnej pozycji odblokowuje gest
+                    None  # returning to a neutral position re-enables the gesture
                 )
             return None
 
