@@ -1,17 +1,17 @@
-"""Interaktywne zbieranie danych: menu wyboru gestu + migawka spacją.
+"""Interactive data collection: gesture selection menu + snapshot with the spacebar.
 
-Nagrywana jest tylko ręka dominująca (`hand`, domyślnie prawa). W oknie widać menu z listą
-gestów i licznikami nagranych prób. Wybierasz gest, naciskasz SPACJĘ -> odliczanie `delay_sec` (żółty pasek) -> nagranie `seq_frames` klatek
-z wykrytą ręką (zielony pasek) -> powrót do menu. Każda próba jest od razu zapisywana
-do data/raw/<sesja>/samples.npz.
+Only the dominant hand (`hand`, right by default) is recorded. The window displays a menu listing
+gestures and counters for recorded trials. Select a gesture, press SPACE -> `delay_sec` countdown (yellow bar) -> record `seq_frames` frames
+with the detected hand (green bar) -> return to the menu. Each trial is saved immediately
+to data/raw/<session>/samples.npz.
 
-Klawisze:
-    1-9 / strzałki / w,s  - wybór gestu
-    spacja                - nagraj próbę (w trakcie odliczania: anuluj)
-    a                     - automatyczna seria "brak gestu": auto_count prób z losową
-                            przerwą auto_gap (sek.) między nimi; spacja/a - przerwij
-    u                     - usuń ostatnią próbę z tej sesji
-    q / ESC               - zakończ
+Keys:
+    1-9 / arrows / w,s  - select gesture
+    space               - record a trial (during countdown: cancel)
+    a                   - automatic "no gesture" sequence: auto_count trials with a random
+                          pause of auto_gap (sec.) between them; space/a - interrupt
+    u                   - delete the last trial from this session
+    q / ESC             - exit
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from .tracker import (
     put_text,
 )
 
-WIN = "SlideHand - zbieranie danych"
+WIN = "SlideHand - data collection"
 
 GREEN = (0, 220, 0)
 YELLOW = (0, 220, 255)
@@ -50,7 +50,7 @@ KEYS_DOWN = {ord("s"), 65364, 2621440, 0x280000}
 
 
 def _pick_hand(hands: list[Hand], side: str) -> Hand | None:
-    """Tylko ręka oznaczona jako `side` - inna ręka nigdy nie trafi do danych."""
+    """Only the hand labeled as `side` - the other hand will never be included in the data."""
     for h in hands:
         if h.side == side:
             return h
@@ -87,15 +87,15 @@ def run_collection(
     auto_count: int = 20,
     auto_gap: tuple[float, float] = (0.2, 1.8),
 ):
-    """seq_frames - liczba klatek (z wykrytą ręką) w jednej próbie.
-    hand - nagrywana ręka: "Right" (prawa, domyślnie) lub "Left".
-    delay_sec - opóźnienie migawki po naciśnięciu spacji.
-    fps_limit - limit FPS kamery (None = bez limitu); używaj tego samego w demie.
-    max_missing_sec - przerwij próbę, jeśli ręki nie widać dłużej niż tyle sekund.
-    session_name - istniejąca sesja zostanie uzupełniona.
-    auto_gesture_id / auto_count / auto_gap - seria automatyczna (klawisz 'a'): tyle prób gestu
-    auto_gesture_id dla wybranej ręki, z losową przerwą z przedziału auto_gap [s] między próbami.
-    Zwraca ścieżkę katalogu sesji."""
+    """seq_frames - number of frames (with the hand detected) in one trial.
+    hand - hand to record: "Right" (right, default) or "Left".
+    delay_sec - snapshot delay after pressing the spacebar.
+    fps_limit - camera FPS limit (None = no limit); use the same value in the demo.
+    max_missing_sec - abort the trial if the hand is not visible for longer than this number of seconds.
+    session_name - an existing session will be appended to.
+    auto_gesture_id / auto_count / auto_gap - automatic sequence (key 'a'): this many trials of gesture
+    auto_gesture_id for the selected hand, with a random pause from the auto_gap interval [s] between trials.
+    Returns the session directory path."""
     session = session_name or datetime.now().strftime("session_%Y%m%d_%H%M%S")
     session_dir = RAW_DIR / session
     samples_path = session_dir / "samples.npz"
@@ -150,7 +150,7 @@ def run_collection(
         while True:
             ok, frame = cap.read()
             if not ok:
-                raise RuntimeError("Brak obrazu z kamery")
+                raise RuntimeError("No camera image")
             if mirror:
                 frame = cv2.flip(frame, 1)
             now = time.monotonic()
@@ -172,7 +172,7 @@ def run_collection(
                     rec_t.append(now)
                     last_hand_t = now
                 elif now - last_hand_t > max_missing_sec:
-                    show_message("Zgubiono reke - proba odrzucona", ORANGE)
+                    show_message("Hand lost - trial rejected", ORANGE)
                 if state == "record" and len(rec_lm) >= seq_frames:
                     t = np.array(rec_t) - rec_t[0]
                     samples.append(
@@ -182,7 +182,7 @@ def run_collection(
                     )
                     save_series(samples_path, samples)
                     show_message(
-                        f"Zapisano: {g.name} / {SIDE_PL[side]}  ({t[-1]:.1f} s)", GREEN
+                        f"Saved: {g.name} / {SIDE_PL[side]}  ({t[-1]:.1f} s)", GREEN
                     )
             elif state == "message" and elapsed > 1.0:
                 set_state("menu")
@@ -217,7 +217,7 @@ def run_collection(
                     auto_done += 1
                     if auto_done >= auto_count:
                         show_message(
-                            f"Seria automatyczna zakonczona: {auto_done} prob", GREEN
+                            f"Automatic sequence completed: {auto_done} trials", GREEN
                         )
                     else:
                         auto_wait = random.uniform(*auto_gap)
@@ -238,7 +238,7 @@ def run_collection(
             _panel(frame, 0, 0, W, 95)
             put_text(
                 frame,
-                f"{g.name}  -  reka {SIDE_PL[side].upper()}",
+                f"{g.name}  -  hand {SIDE_PL[side].upper()}",
                 (20, 40),
                 g.color,
                 1.1,
@@ -247,11 +247,11 @@ def run_collection(
             )
             put_text(frame, g.instruction, (20, 78), WHITE, 0.6, 1, bg=None)
 
-            # menu po lewej
+            # menu on the left
             counts = Counter(s.label for s in samples if s.hand == side)
             row_h, x0, y0 = 34, 0, 110
             _panel(frame, x0, y0, 470, y0 + 60 + row_h * (len(gestures) + 5))
-            for text, x in (("GEST", 15), ("SESJA", 262), ("LACZNIE", 360)):
+            for text, x in (("GESTURE", 15), ("SESSION", 262), ("TOTAL", 360)):
                 put_text(frame, text, (x, y0 + 28), (200, 200, 200), 0.55, 1, bg=None)
             for i, gg in enumerate(gestures):
                 y = y0 + 60 + row_h * i
@@ -279,11 +279,11 @@ def run_collection(
             y = y0 + 60 + row_h * len(gestures) + 5
             fps_now = max(fps.fps, 1e-3)
             info = [
-                f"Nagrywana reka: {SIDE_PL[side].upper()}",
-                f"Proba: {seq_frames} klatek ~ {seq_frames / fps_now:.1f} s, opoznienie {delay_sec:.1f} s",
-                "1-9,w/s: gest   SPACJA: nagraj",
-                f"a: auto-seria '{gestures[auto_idx].name if auto_idx is not None else '-'}' x{auto_count}",
-                "u: usun ostatnia   q: koniec",
+                f"Recording hand: {SIDE_PL[side].upper()}",
+                f"Trial: {seq_frames} frames ~ {seq_frames / fps_now:.1f} s, delay {delay_sec:.1f} s",
+                "1-9,w/s: gesture   SPACE: record",
+                f"a: auto-sequence '{gestures[auto_idx].name if auto_idx is not None else '-'}' x{auto_count}",
+                "u: delete last   q: exit",
             ]
             for k, text in enumerate(info):
                 put_text(
@@ -295,7 +295,7 @@ def run_collection(
                     frame,
                     elapsed / delay_sec,
                     YELLOW,
-                    f"Przygotuj sie... {delay_sec - elapsed:.1f} s",
+                    f"Get ready... {delay_sec - elapsed:.1f} s",
                 )
             elif state == "record":
                 cv2.rectangle(frame, (0, 0), (W - 1, H - 1), GREEN, 10)
@@ -303,11 +303,11 @@ def run_collection(
                     frame,
                     len(rec_lm) / seq_frames,
                     GREEN,
-                    f"NAGRYWANIE  {len(rec_lm)}/{seq_frames} klatek",
+                    f"RECORDING  {len(rec_lm)}/{seq_frames} frames",
                 )
                 if target is None:
                     put_text(
-                        frame, "Nie widac reki!", (W // 2 - 120, H // 2), ORANGE, 1.0
+                        frame, "Hand not visible!", (W // 2 - 120, H // 2), ORANGE, 1.0
                     )
             elif state in ("auto_wait", "auto_record"):
                 part = len(rec_lm) / seq_frames if state == "auto_record" else 0.0
@@ -316,25 +316,25 @@ def run_collection(
                     (auto_done + part) / auto_count,
                     GREEN,
                     f"AUTO: {gestures[auto_idx].name} / {SIDE_PL[side]}  {auto_done}/{auto_count}"
-                    "   (spacja = przerwij)",
+                    "   (space = interrupt)",
                 )
                 if state == "auto_record" and target is None:
                     put_text(
-                        frame, "Nie widac reki!", (W // 2 - 120, H // 2), ORANGE, 1.0
+                        frame, "Hand not visible!", (W // 2 - 120, H // 2), ORANGE, 1.0
                     )
             elif state == "message":
                 put_text(frame, message, (W // 2 - 250, H - 40), message_color, 0.8)
             else:
                 hint = (
-                    "SPACJA = nagraj"
+                    "SPACE = record"
                     if target is not None
-                    else f"Pokaz {SIDE_PL[side].upper()} reke"
+                    else f"Show {SIDE_PL[side].upper()} hand"
                 )
                 if target is None and hands:
                     put_text(
                         frame,
-                        f"Widac tylko reke oznaczona jako {SIDE_PL[hands[0].side].upper()}"
-                        " - jesli to Twoja prawa, ustaw SWAP_HANDEDNESS",
+                        f"Only the hand labeled {SIDE_PL[hands[0].side].upper()} is visible"
+                        " - if this is your right hand, set SWAP_HANDEDNESS",
                         (W // 2 - 330, H - 80),
                         ORANGE,
                         0.6,
@@ -357,11 +357,11 @@ def run_collection(
             if k8 in (ord("q"), 27):
                 break
             if state == "countdown" and k8 == ord(" "):
-                set_state("menu")  # anulowanie
+                set_state("menu")  # cancellation
                 continue
             if state in ("auto_wait", "auto_record") and k8 in (ord(" "), ord("a")):
                 show_message(
-                    f"Seria przerwana: zapisano {auto_done}/{auto_count}", ORANGE
+                    f"Sequence interrupted: saved {auto_done}/{auto_count}", ORANGE
                 )
                 continue
             if state not in ("menu", "message"):
@@ -376,20 +376,20 @@ def run_collection(
                 if samples:
                     s = samples.pop()
                     save_series(samples_path, samples)
-                    show_message(f"Usunieto: {s.label} / {SIDE_PL[s.hand]}", ORANGE)
+                    show_message(f"Deleted: {s.label} / {SIDE_PL[s.hand]}", ORANGE)
             elif k8 == ord(" "):
                 set_state("countdown")
             elif k8 == ord("a"):
                 if auto_idx is None:
                     show_message(
-                        f"Brak gestu '{auto_gesture_id}' w konfiguracji", ORANGE
+                        f"Gesture '{auto_gesture_id}' not found in configuration", ORANGE
                     )
                 else:
                     sel, auto_done, auto_wait = (
                         auto_idx,
                         0,
                         delay_sec,
-                    )  # pierwsza próba po delay_sec
+                    )  # first trial after delay_sec
                     set_state("auto_wait")
     finally:
         cap.release()
@@ -398,11 +398,11 @@ def run_collection(
         for _ in range(5):
             cv2.waitKey(1)
 
-    print(f"Sesja {session}: {len(samples)} prob -> {samples_path}")
+    print(f"Session {session}: {len(samples)} trials -> {samples_path}")
     n_chk = side_checks["match"] + side_checks["mismatch"]
     if n_chk and side_checks["mismatch"] / n_chk > 0.5:
         print(
-            f"UWAGA: w {100 * side_checks['mismatch'] / n_chk:.0f}% klatek MediaPipe oznaczyl reke odwrotnie "
-            f"niz wybrana. Dane sa zapisane wg wyboru, ale ustaw swap_handedness={not swap_handedness}."
+            f"WARNING: in {100 * side_checks['mismatch'] / n_chk:.0f}% of frames, MediaPipe labeled the hand as the opposite side "
+            f"from the selected one. The data is saved according to the selection, but set swap_handedness={not swap_handedness}."
         )
     return session_dir

@@ -1,7 +1,8 @@
-"""Klasyfikator gestów w Keras, zapis do models/gestures/<nazwa>.keras.
+"""Keras gesture classifier, saved to models/gestures/<name>.keras.
 
-Obok pliku .keras zapisywany jest <nazwa>.json z metadanymi (klasy, długość próby, FPS nagrań,
-wynik walidacji...). Normalizacja cech jest warstwą modelu, więc plik .keras jest kompletny.
+A <name>.json file containing metadata (classes, sample length, recording FPS,
+validation score, etc.) is saved alongside the .keras file.
+Feature normalization is a model layer, so the .keras file is self-contained.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from .config import GESTURE_MODELS_DIR  # noqa: E402
 
 
 def model_path(name: str | Path) -> Path:
-    """Nazwa modelu (np. "gestures") -> models/gestures/gestures.keras; ścieżka zostaje bez zmian."""
+    """Model name (e.g. "gestures") -> models/gestures/gestures.keras; paths remain unchanged."""
     p = Path(name)
     return p if p.suffix == ".keras" else GESTURE_MODELS_DIR / f"{name}.keras"
 
@@ -68,7 +69,7 @@ class GestureModel:
         val_frac=0.1,
         verbose=0,
     ) -> GestureModel:
-        """Trening z wczesnym zatrzymaniem na losowych `val_frac` danych treningowych."""
+        """Train with early stopping on a random `val_frac` of the training data."""
         keras.utils.set_random_seed(seed)
         classes = list(classes) if classes is not None else sorted(set(y))
         idx = {c: i for i, c in enumerate(classes)}
@@ -113,6 +114,6 @@ class GestureModel:
     def load(cls, name: str | Path) -> GestureModel:
         path = model_path(name)
         if not path.exists():
-            raise FileNotFoundError(f"Brak modelu {path}. Dostępne: {list_models()}")
+            raise FileNotFoundError(f"Model not found at {path}. Available: {list_models()}")
         meta = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
         return cls(keras.models.load_model(path), meta["classes"], meta)
