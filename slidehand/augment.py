@@ -1,13 +1,13 @@
-"""Rozszerzanie danych o kopie prób obrócone w 3D (domyślnie do 3deg wokół osi X i Y).
+"""Expand the dataset with copies of samples rotated in 3D (by default, up to 3deg around the X and Y axes).
 
-Obrót jest stosowany do całej sekwencji naraz, wokół stałego punktu (średni środek dłoni),
-więc kształt i trajektoria ruchu obracają się spójnie. Osie (układ obrazu MediaPipe):
-    x - poziomo (obrót wokół X = pochylenie dłoni do/od kamery w pionie),
-    y - pionowo (obrót wokół Y = skręt dłoni w lewo/prawo),
-    z - głębia (obrót wokół Z = obrót w płaszczyźnie obrazu).
+The rotation is applied to the entire sequence at once, around a fixed point (the mean palm center),
+so the shape and motion trajectory rotate consistently. Axes (MediaPipe image coordinate system):
+    x - horizontal (rotation around X = tilting the hand toward/away from the camera vertically),
+    y - vertical (rotation around Y = turning the hand left/right),
+    z - depth (rotation around Z = rotation in the image plane).
 
-Kopie dostają tę samą sesję co oryginał, więc przy walidacji po sesjach nie "przeciekają"
-do zbioru testowego. Rozszerzaj tylko zbiór treningowy (np. w każdym foldzie osobno).
+Copies receive the same session as the original, so during session-based validation they do not "leak"
+into the test set. Expand only the training set (e.g. separately in each fold).
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ _AXIS = {"x": 0, "y": 1, "z": 2}
 
 
 def rotation_matrix(angles_deg: dict[str, float]) -> np.ndarray:
-    """Złożenie obrotów wokół podanych osi, np. {"x": 2.0, "y": -1.5}."""
+    """Combine rotations around the specified axes, e.g. {"x": 2.0, "y": -1.5}."""
     R = np.eye(3)
     for axis, deg in angles_deg.items():
         a = np.deg2rad(deg)
@@ -38,10 +38,10 @@ def rotation_matrix(angles_deg: dict[str, float]) -> np.ndarray:
 
 
 def rotate_sample(s: Sample, angles_deg: dict[str, float]) -> Sample:
-    """Zwraca kopię próby obróconej o podane kąty (w stopniach)."""
+    """Return a copy of the sample rotated by the specified angles (in degrees)."""
     scale = np.array(
         [s.aspect, 1.0, s.aspect], dtype=np.float64
-    )  # x,z do skali osi y (jak to_aspect)
+    )  # x,z scaled to the y-axis (as in to_aspect)
     p = s.landmarks.astype(np.float64) * scale
     center = p[:, PALM].mean(axis=(0, 1))
     p = (p - center) @ rotation_matrix(angles_deg).T + center
@@ -55,9 +55,9 @@ def rotation_angles(
     copies: int = 4,
     rng: np.random.Generator | None = None,
 ) -> list[dict[str, float]]:
-    """Kąty obrotów dla kopii jednej próby.
-    mode="random" - `copies` zestawów, kąt każdej osi losowany z [-max_deg, max_deg],
-    mode="grid"   - wszystkie kombinacje {-max_deg, 0, +max_deg} bez (0, 0) - dla 2 osi 8 kopii."""
+    """Angles for sample copies.
+    mode="random" - `copies` sets, with each axis angle sampled from [-max_deg, max_deg],
+    mode="grid"   - all combinations of {-max_deg, 0, +max_deg} excluding (0, 0) - 8 copies for 2 axes."""
     if mode == "grid":
         combos = [
             c
@@ -69,7 +69,7 @@ def rotation_angles(
             -max_deg, max_deg, size=(copies, len(axes))
         )
     else:
-        raise ValueError(f"Nieznany tryb: {mode}")
+        raise ValueError(f"Unknown mode: {mode}")
     return [dict(zip(axes, map(float, c))) for c in combos]
 
 
@@ -82,7 +82,7 @@ def expand_samples(
     include_original: bool = True,
     seed: int = 0,
 ) -> list[Sample]:
-    """Rozszerza listę prób o obrócone kopie (patrz rotation_angles)."""
+    """Expand the sample list with rotated copies (see rotation_angles)."""
     rng = np.random.default_rng(seed)
     out = list(samples) if include_original else []
     for s in samples:

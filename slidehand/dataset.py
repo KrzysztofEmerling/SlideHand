@@ -1,16 +1,16 @@
-"""Zapis i odczyt nagrań (surowe landmarki w data/raw).
+"""Save and load recordings (raw landmarks in data/raw).
 
-Struktura danych:
-    data/raw/<sesja>/meta.json
-    data/raw/<sesja>/samples.npz     (wszystkie próby sesji, nadpisywany po każdym nagraniu)
-    data/raw/<sesja>/series_XX.npz   (starszy format - nadal wczytywany)
-Plik zawiera:
-    landmarks (N, Fmax, 21, 3)  float32, dopełnione NaN
-    times     (N, Fmax)         float64, sekundy od startu próby, dopełnione NaN
-    labels    (N,)              id gestu
+Data structure:
+    data/raw/<session>/meta.json
+    data/raw/<session>/samples.npz     (all session trials, overwritten after each recording)
+    data/raw/<session>/series_XX.npz   (older format - still loaded)
+File contains:
+    landmarks (N, Fmax, 21, 3)  float32, padded with NaN
+    times     (N, Fmax)         float64, seconds since trial start, padded with NaN
+    labels    (N,)              gesture ID
     hands     (N,)              "Right" / "Left"
-    aspect    ()                szerokość/wysokość obrazu
-    mirrored  ()                czy obraz z kamery był odbity lustrzanie
+    aspect    ()                image width/height
+    mirrored  ()                whether the camera image was mirrored
 """
 
 from __future__ import annotations

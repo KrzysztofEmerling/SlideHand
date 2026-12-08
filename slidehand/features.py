@@ -1,13 +1,14 @@
-"""Zamiana sekwencji landmarków na wektor cech (wspólne dla treningu i dema).
 
-Próbka = sekwencja F kolejnych klatek (F, 21, 3), przepróbkowana (po indeksie klatki)
-do WINDOW_FRAMES klatek. Cechy:
-  * kształt dłoni w każdej klatce: landmarki względem nadgarstka, podzielone przez
-    rozmiar dłoni; dla lewej ręki oś X jest odbijana -> jeden model dla obu rąk,
-  * trajektoria środka dłoni względem ostatniej klatki (dla lewej ręki odbijana,
-    jeśli MIRROR_LEFT_TRAJECTORY - kierunek liczony względem ręki).
-Współrzędne są sprowadzane do widoku lustrzanego ("jak w lustrze", perspektywa
-użytkownika) niezależnie od tego, czy obraz z kamery był odbijany.
+"""Convert landmark sequences into a feature vector (shared by training and demo).
+
+A sample is a sequence of F consecutive frames (F, 21, 3), resampled (by frame index)
+to WINDOW_FRAMES frames. Features:
+  * hand shape in each frame: landmarks relative to the wrist, divided by
+    hand size; for the left hand, the X axis is mirrored -> one model for both hands,
+  * palm center trajectory relative to the last frame (mirrored for the left hand
+    if MIRROR_LEFT_TRAJECTORY - direction is calculated relative to the hand).
+Coordinates are converted to a mirrored view ("as in a mirror", the user's perspective)
+regardless of whether the camera image was mirrored.
 """
 
 from __future__ import annotations
@@ -21,17 +22,17 @@ FEATURE_VERSION = 3
 
 
 def to_aspect(lms: np.ndarray, aspect: float, mirrored: bool = True) -> np.ndarray:
-    """Współrzędne MediaPipe x,y są znormalizowane osobno do szerokości i wysokości.
-    Mnożymy x przez (w/h), żeby obie osie miały tę samą skalę. Dla obrazu nieodbitego
-    odwracamy oś X, żeby cechy zawsze odpowiadały widokowi lustrzanemu."""
+    """MediaPipe x,y coordinates are normalized separately to image width and height.
+    Multiply x by (w/h) so both axes have the same scale. For an unmirrored image,
+    reverse the X axis so features always correspond to the mirrored view."""
     out = np.array(lms, dtype=np.float32, copy=True)
     out[..., 0] *= aspect if mirrored else -aspect
-    out[..., 2] *= aspect  # z ma skalę zbliżoną do x
+    out[..., 2] *= aspect  # z has a scale similar to x
     return out
 
 
 def resample_frames(lms: np.ndarray, n: int = WINDOW_FRAMES) -> np.ndarray:
-    """Interpolacja liniowa sekwencji (F, 21, 3) do n klatek (po indeksie klatki)."""
+    """Linearly interpolate a sequence (F, 21, 3) to n frames (by frame index)."""
     F = len(lms)
     src = np.arange(F, dtype=np.float64)
     tq = np.linspace(0, F - 1, n)
@@ -50,7 +51,7 @@ def sequence_features(
     n: int = WINDOW_FRAMES,
     rng: np.random.Generator | None = None,
 ) -> np.ndarray:
-    """Surowe landmarki (F, 21, 3) z MediaPipe -> wektor cech. rng != None -> augmentacja."""
+    """Raw MediaPipe landmarks (F, 21, 3) -> feature vector. rng != None -> augmentation."""
     win = resample_frames(to_aspect(lms, aspect, mirrored), n)
     if rng is not None:
         win = augment_window(win, rng)
@@ -58,12 +59,12 @@ def sequence_features(
 
 
 def window_features(win: np.ndarray, side: str) -> np.ndarray:
-    """win: (n, 21, 3) w układzie po to_aspect. Zwraca wektor cech 1D."""
+    """win: (n, 21, 3) in the coordinate system after to_aspect. Returns a 1D feature vector."""
     wrist = win[:, 0:1, :]
     rel = win - wrist
     size = np.linalg.norm(
         rel[:, 9, :2], axis=1
-    )  # nadgarstek -> nasada palca środkowego
+    )  # wrist -> base of middle finger
     size = np.maximum(size, 1e-4)
     shape = rel / size[:, None, None]
     if side == "Left":
@@ -88,13 +89,13 @@ def augment_window(
     noise: float = 0.003,
     traj_scale=(0.75, 1.3),
 ) -> np.ndarray:
-    """Losowy obrót w płaszczyźnie obrazu, zmiana amplitudy ruchu i szum."""
+    """Random in-plane rotation, movement amplitude scaling, and noise."""
     w = win.copy()
     c = w[-1, PALM, :2].mean(axis=0)
     a = np.deg2rad(rng.uniform(-max_rot_deg, max_rot_deg))
     R = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]], dtype=np.float32)
     w[..., :2] = (w[..., :2] - c) @ R.T + c
-    # amplituda trajektorii
+    # trajectory amplitude
     centers = w[:, PALM, :2].mean(axis=1, keepdims=True)
     k = rng.uniform(*traj_scale)
     w[..., :2] += (centers - centers[-1:]) * (k - 1)
