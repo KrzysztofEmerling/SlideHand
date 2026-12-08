@@ -1,9 +1,9 @@
-# SlideHand – rozpoznawanie gestów dłoni z wykorzystaniem  MediaPipe
+# SlideHand – hand gesture recognition with MediaPipe
 
-Rozpoznawanie gestów na podstawie landmarków dłoni z MediaPipe Hand Landmarker.
-Każda ręka jest rozpoznawana osobno; jeden model obsługuje obie ręce (lewa jest odbijana lustrzanie) w demo przetwarzana jest jedynie prawa ręka.
+Recognizing hand gestures based on hand landmarks from MediaPipe Hand Landmarker.
+Each hand is recognized separately; one model is responsible for recognition of both hands (left is mirrored). In demo, only right hand is processed.
 
-## Instalacja
+## Installation
 
 ```bash
 python3 -m venv .venv
@@ -12,8 +12,8 @@ python3 -m venv .venv
 .venv/bin/jupyter lab
 ```
 
-## Dodawanie gestów
+## Adding gestures
 
-Dopisz gest w `config/gestures.json`, nagraj go w `1_zbieranie_danych.ipynb`,
-przetrenuj w `2_trening.ipynb`. Klasa `none` (brak gestu) jest potrzebna, żeby demo nie reagowało na
-przypadkowe ruchy – warto ją nagrywać z różnymi naturalnymi ruchami rąk.
+Adda a gesture to `config/gestures.json`, record it using `1_zbieranie_danych.ipynb`,
+train with `2_trening.ipynb`. Class `None` (no gesture) is required, so that the demo does not react to
+random moves - it's important to record it with different natural hand gestures.
