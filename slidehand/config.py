@@ -22,7 +22,7 @@ HAND_LANDMARKER_URL = (
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
     "hand_landmarker/float16/latest/hand_landmarker.task"
 )
-DEFAULT_MODEL_NAME = "gesty"  # models/gestures/<nazwa>.keras
+DEFAULT_MODEL_NAME = "gestures"  # models/gestures/<nazwa>.keras
 
 # --- Próbka = SEQ_FRAMES kolejnych klatek z wykrytą ręką (domyślna wartość przy nagrywaniu;
 # --- model zapamiętuje długość, na której był trenowany, i demo używa tej samej).

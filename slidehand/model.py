@@ -18,7 +18,7 @@ from .config import GESTURE_MODELS_DIR  # noqa: E402
 
 
 def model_path(name: str | Path) -> Path:
-    """Nazwa modelu (np. "gesty") -> models/gestures/gesty.keras; ścieżka zostaje bez zmian."""
+    """Nazwa modelu (np. "gestures") -> models/gestures/gestures.keras; ścieżka zostaje bez zmian."""
     p = Path(name)
     return p if p.suffix == ".keras" else GESTURE_MODELS_DIR / f"{name}.keras"
 
