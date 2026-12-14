@@ -1,1 +1,1 @@
-"""SlideHand - rozpoznawanie gestów dłoni na podstawie landmarków MediaPipe."""
+"""SlideHand - recognition of hand gestures based on MediaPipe landmarks."""

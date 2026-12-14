@@ -7,3 +7,4 @@ data/sensor/*
 models/gestures/*
 models/mediapipe/*
 !**/.gitkeep
+.DS_Store

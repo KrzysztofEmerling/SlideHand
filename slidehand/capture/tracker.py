@@ -1,4 +1,4 @@
-"""Opakowanie MediaPipe HandLandmarker (Tasks API) + rysowanie szkieletu dłoni."""
+"""MediaPipe HandLandmarker wrapper (Tasks API) + hand skeleton drawing."""
 
 from __future__ import annotations
 
@@ -18,35 +18,36 @@ from .camera import open_camera
 HAND_CONNECTIONS = [
     (c.start, c.end) for c in vision.HandLandmarksConnections.HAND_CONNECTIONS
 ]
-# Zamiana etykiet Lewa/Prawa zwracanych przez MediaPipe. Etykieta zależy od tego, czy model
-# "uważa" obraz za lustrzany - a część kamer już sama odbija obraz. Najprościej sprawdzić
-# funkcją check_handedness() i ustawić parametr swap_handedness w notatnikach.
+# Swap the Left/Right labels returned by MediaPipe. The label depends on whether the model
+# "perceives" the image as mirrored - and some cameras mirror the image themselves. The easiest
+# way to check is with the check_handedness() function and to set the swap_handedness parameter
+# in the notebooks.
 SWAP_HANDEDNESS = False
-SIDE_PL = {"Right": "Prawa", "Left": "Lewa"}
+SIDE_PL = {"Right": "Right", "Left": "Left"}
 SIDE_COLOR = {
     "Right": (255, 150, 0),
     "Left": (180, 105, 255),
-}  # BGR: prawa - niebieska, lewa - rozowa
+}  # BGR: right - blue, left - pink
 
 
 @dataclass
 class Hand:
-    side: str  # "Right" / "Left" (ręka osoby)
-    score: float  # pewność klasyfikacji strony
+    side: str  # "Right" / "Left" (the person's hand)
+    score: float  # handedness classification confidence
     landmarks: (
         np.ndarray
-    )  # (21, 3) współrzędne znormalizowane do obrazu: x, y w [0,1], z względne
+    )  # (21, 3) coordinates normalized to the image: x, y in [0,1], relative z
 
 
 def ensure_hand_model() -> None:
     if not HAND_LANDMARKER_PATH.exists():
         HAND_LANDMARKER_PATH.parent.mkdir(parents=True, exist_ok=True)
-        print(f"Pobieranie modelu MediaPipe -> {HAND_LANDMARKER_PATH}")
+        print(f"Downloading MediaPipe model -> {HAND_LANDMARKER_PATH}")
         urllib.request.urlretrieve(HAND_LANDMARKER_URL, HAND_LANDMARKER_PATH)
 
 
 class HandTracker:
-    """Wykrywa do 2 dłoni na klatkach wideo (tryb VIDEO, wymagane rosnące znaczniki czasu)."""
+    """Detects up to 2 hands in video frames (VIDEO mode, requires monotonically increasing timestamps)."""
 
     def __init__(
         self,
@@ -57,8 +58,8 @@ class HandTracker:
         mirrored: bool = True,
         swap_handedness: bool | None = None,
     ):
-        """mirrored - czy klatki podawane do process() są odbite lustrzanie (widok selfie).
-        swap_handedness - zamiana etykiet Lewa/Prawa (None -> globalne SWAP_HANDEDNESS)."""
+        """mirrored - whether the frames passed to process() are mirrored (selfie view).
+        swap_handedness - swap the Left/Right labels (None -> global SWAP_HANDEDNESS)."""
         ensure_hand_model()
         self.mirrored = mirrored
         self.swap = SWAP_HANDEDNESS if swap_handedness is None else swap_handedness
@@ -90,12 +91,12 @@ class HandTracker:
             arr = np.array([[p.x, p.y, p.z] for p in lms], dtype=np.float32)
             hands.append(Hand(side, float(handed[0].score), arr))
 
-        # Gdy obie dłonie dostały tę samą etykietę - rozstrzygnij pozycją na obrazie
-        # (w widoku lustrzanym prawa ręka osoby jest po prawej stronie ekranu).
+        # If both hands receive the same label, resolve it based on their image positions
+        # (in mirrored view, the person's right hand appears on the right side of the screen).
         if len(hands) == 2 and hands[0].side == hands[1].side:
             a, b = sorted(
                 hands, key=lambda h: h.landmarks[0, 0]
-            )  # a = po lewej stronie ekranu
+            )  # a = hand on the left side of the screen
             a.side, b.side = ("Left", "Right") if self.mirrored else ("Right", "Left")
         return hands
 
@@ -112,7 +113,7 @@ class HandTracker:
 def draw_hand(
     frame, landmarks: np.ndarray, color=(255, 255, 255), thickness=2, highlight=False
 ):
-    """Rysuje szkielet dłoni. highlight=True -> grubsze linie i półprzezroczyste wypełnienie."""
+    """Draw the hand skeleton. highlight=True -> thicker lines and translucent fill."""
     h, w = frame.shape[:2]
     pts = (landmarks[:, :2] * [w, h]).astype(int)
     if highlight:
@@ -135,7 +136,7 @@ def hand_bbox(frame, landmarks: np.ndarray, pad: int = 20):
     return int(max(x0, 0)), int(max(y0, 0)), int(min(x1, w - 1)), int(min(y1, h - 1))
 
 
-BOX_COLOR = (0, 0, 0)  # ramka i tło podpisu
+BOX_COLOR = (0, 0, 0)  # frame and label background
 BOX_TEXT_COLOR = (255, 255, 255)
 
 
@@ -147,8 +148,9 @@ def draw_hand_box(
     thickness: int = 2,
     text_color=None,
 ):
-    """Ramka wokół dłoni z podpisem "Prawa"/"Lewa" (+ opcjonalny dopisek, np. nazwa gestu).
-    Domyślnie czarna ramka z białym podpisem."""
+    """Draw a bounding box around the hand with a "Right"/"Left" label
+    (+ optional additional text, e.g. gesture name).
+    Defaults to a black frame with a white label."""
     color = BOX_COLOR if color is None else color
     text_color = BOX_TEXT_COLOR if text_color is None else text_color
     x0, y0, x1, y1 = hand_bbox(frame, hand.landmarks)
@@ -158,7 +160,7 @@ def draw_hand_box(
     (tw, th), base = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, scale, 2)
     ty = (
         y0 - 6 if y0 - th - 10 >= 0 else y0 + th + 6
-    )  # podpis nad ramką, a gdy brak miejsca - w środku
+    )  # label above the box, or inside if there is not enough space
     cv2.rectangle(frame, (x0, ty - th - 6), (x0 + tw + 10, ty + base), color, -1)
     cv2.putText(
         frame,
@@ -171,9 +173,8 @@ def draw_hand_box(
         cv2.LINE_AA,
     )
 
-
 class FpsCounter:
-    """Wygładzony licznik klatek na sekundę."""
+    """Smoothed frames-per-second counter."""
 
     def __init__(self, alpha: float = 0.1):
         self.alpha, self.fps, self._t = alpha, 0.0, None
@@ -200,7 +201,7 @@ class FpsCounter:
 def put_text(
     frame, text, org, color=(255, 255, 255), scale=0.8, thickness=2, bg=(0, 0, 0)
 ):
-    """Tekst z tłem dla czytelności. Uwaga: cv2 nie obsługuje polskich znaków - używaj ASCII."""
+    """Draw text with a background for readability. Note: cv2 does not support Polish characters - use ASCII."""
     (tw, th), base = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, thickness)
     x, y = org
     if bg is not None:
@@ -218,7 +219,7 @@ def put_text(
 
 
 def progress_bar(frame, frac, color, label=""):
-    """Pasek postępu na dole klatki."""
+    """Progress bar at the bottom of the frame."""
     h, w = frame.shape[:2]
     frac = min(max(frac, 0.0), 1.0)
     cv2.rectangle(frame, (0, h - 26), (w, h), (40, 40, 40), -1)
@@ -228,7 +229,7 @@ def progress_bar(frame, frac, color, label=""):
 
 
 def panel(frame, x0, y0, x1, y1, alpha=0.55):
-    """Półprzezroczyste ciemne tło pod tekst."""
+    """Semi-transparent dark background for text."""
     overlay = frame.copy()
     cv2.rectangle(overlay, (x0, y0), (x1, y1), (20, 20, 20), -1)
     cv2.addWeighted(overlay, alpha, frame, 1 - alpha, 0, dst=frame)
@@ -240,9 +241,9 @@ def check_handedness(
     swap_handedness: bool = False,
     fps: float | None = None,
 ) -> bool:
-    """Podgląd na żywo do sprawdzenia etykiet rąk. Podnieś PRAWĄ rękę: ramka ma mówić "Prawa".
-    Klawisze: s - zamień etykiety, q / ESC / spacja - zakończ. Zwraca wybrane swap_handedness."""
-    win = "SlideHand - sprawdzenie rak"
+    """Live preview for checking hand labels. Raise your RIGHT hand: the box should say "Right".
+    Keys: s - swap labels, q / ESC / space - exit. Returns the selected swap_handedness value."""
+    win = "SlideHand - hand verification"
     cap = open_camera(camera, fps=fps)
     tracker = HandTracker(num_hands=2, mirrored=mirror, swap_handedness=swap_handedness)
     fps = FpsCounter()
@@ -259,14 +260,14 @@ def check_handedness(
                 draw_hand_box(frame, h)
             put_text(
                 frame,
-                "Podnies PRAWA reke - ramka powinna mowic 'Prawa'",
+                "Raise your RIGHT hand - the box should say 'Right'",
                 (25, 45),
                 (0, 220, 255),
                 0.9,
             )
             put_text(
                 frame,
-                f"swap_handedness = {tracker.swap}   |   s - zamien, q/spacja - zatwierdz",
+                f"swap_handedness = {tracker.swap}   |   s - swap, q/space - confirm",
                 (25, 90),
                 (255, 255, 255),
                 0.7,

@@ -1,22 +1,22 @@
-"""Nagrywanie sesji: kamera + istniejący model jako nauczyciel, dane z urządzenia (ESP32-S3).
+"""Session recording: camera + existing model as a teacher, data from the device (ESP32-S3).
 
-Urządzenie wysyła odczyty po TCP (localhost), kamera z modelem gestów wyznacza etykiety:
-  * gesty (poza "brak gestu"): gdy model wyzwoli gest (reguły jak w demie: threshold,
-    min_streak, cooldown), bierzemy okno `seq_frames` klatek kamery, w którym model był
-    najbardziej pewny, i wycinamy ze strumienia urządzenia ten sam przedział czasu
-    (+ `margin` sekund z obu stron),
-  * brak gestu: jak seria automatyczna przy zbieraniu danych - po losowej przerwie z `none_gap`
-    nagrywamy `seq_frames` klatek kamery i wycinamy ten przedział ze strumienia urządzenia.
-    Okno jest odrzucane, jeśli w trakcie model wyzwolił gest albo p(gest) >= `none_reject`.
-Okno jest zapisywane, gdy dane z urządzenia dojdą do końca przedziału (zob. sensor/stream.py).
-Zapis: data/sensor/<sesja>/samples.npz (okna) i stream.npz (cały strumień), opis w sensor/dataset.py.
+The device sends readings over TCP (localhost), while the camera with the gesture model assigns labels:
+  * gestures (other than "no gesture"): when the model triggers a gesture (rules as in the demo:
+    threshold, min_streak, cooldown), we take the `seq_frames`-frame camera window in which the
+    model was most confident, and cut the same time interval from the device stream
+    (+ `margin` seconds on both sides),
+  * no gesture: like the automatic sequence during data collection - after a random pause from
+    `none_gap` we record `seq_frames` camera frames and cut that interval from the device stream.
+    The window is rejected if the model triggered a gesture during it or p(gesture) >= `none_reject`.
+The window is saved once the device data reaches the end of the interval (see sensor/stream.py).
+Output: data/sensor/<session>/samples.npz (windows) and stream.npz (the whole stream), described in sensor/dataset.py.
 
-Klawisze:
-    p        - pauza / wznowienie zapisu (obraz i rozpoznawanie działają dalej)
-    n        - włącz / wyłącz nagrywanie "brak gestu"
-    u        - usuń ostatnio zapisany gest (np. błędnie rozpoznany), "brak gestu" zostaje
-    d        - pokaż / ukryj prawdopodobieństwa
-    q / ESC  - zakończ
+Keys:
+    p        - pause / resume saving (the image and recognition keep running)
+    n        - enable / disable "no gesture" recording
+    u        - delete the last saved gesture (e.g. a misdetection), "no gesture" stays
+    d        - show / hide probabilities
+    q / ESC  - quit
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ from ..sensor.dataset import (
 )
 from ..sensor.stream import SensorStream
 
-WIN = "SlideHand - nagrywanie sesji"
+WIN = "SlideHand - session recording"
 
 GREEN = (0, 220, 0)
 ORANGE = (0, 140, 255)
@@ -78,8 +78,8 @@ PLOT_COLORS = [
 
 
 def _draw_plot(frame, t, v, t_now, sec, x0, y0, w, h, marks=()):
-    """Ostatnie `sec` sekund wszystkich kanałów, każdy znormalizowany do swojego zakresu.
-    marks - przedziały (t0, t1, kolor) zapisanych okien."""
+    """The last `sec` seconds of all channels, each normalized to its own range.
+    marks - intervals (t0, t1, color) of saved windows."""
     panel(frame, x0, y0, x0 + w, y0 + h, 0.7)
     for a, b, color in marks:
         xa = int(x0 + w * (1 - (t_now - a) / sec))
@@ -122,19 +122,19 @@ def run_session(
     plot_sec: float = 3.0,
     debug: bool = False,
 ):
-    """model_name - model kamery z models/gestures (nauczyciel).
-    hand - ręka obserwowana kamerą ("Right" / "Left"); długość okna bierzemy z modelu.
-    sensor_host / sensor_port - gdzie urządzenie jest wystawione po TCP.
-    sensor_time_col / sensor_time_scale - kolumna z czasem urządzenia i jej jednostka
-        (None = czas odbioru po stronie komputera).
-    sensor_offset - opóźnienie danych urządzenia względem kamery [s] (+ = urządzenie później).
-    margin - ile sekund dociąć ze strumienia przed i po oknie kamery.
-    threshold / min_streak / cooldown - reguły wyzwolenia gestu, jak w demie.
-    record_none - czy od startu nagrywać "brak gestu" (klawisz n przełącza).
-    none_gap - losowa przerwa [s] między próbami "brak gestu".
-    none_reject - odrzuć okno "brak gestu", gdy p(dowolny gest) >= tej wartości.
-    session_name - istniejąca sesja zostanie uzupełniona (strumień jako stream_2.npz, ...).
-    Zwraca ścieżkę katalogu sesji."""
+    """model_name - the camera model from models/gestures (the teacher).
+    hand - the hand observed by the camera ("Right" / "Left"); the window length comes from the model.
+    sensor_host / sensor_port - where the device is exposed over TCP.
+    sensor_time_col / sensor_time_scale - the device time column and its unit
+        (None = reception time on the computer side).
+    sensor_offset - device data delay relative to the camera [s] (+ = device is later).
+    margin - how many seconds to cut from the stream before and after the camera window.
+    threshold / min_streak / cooldown - gesture trigger rules, as in the demo.
+    record_none - whether to record "no gesture" from the start (the n key toggles it).
+    none_gap - random pause [s] between "no gesture" trials.
+    none_reject - reject a "no gesture" window when p(any gesture) >= this value.
+    session_name - an existing session will be appended to (stream saved as stream_2.npz, ...).
+    Returns the session directory path."""
     gestures, none_id = load_gestures()
     by_id = {g.id: g for g in gestures}
     model = GestureModel.load(model_name)
@@ -145,7 +145,7 @@ def run_session(
     rec_fps = model.meta.get("recording_fps")
     if rec_fps and (fps_limit or 0) and abs(fps_limit - rec_fps) / rec_fps > 0.15:
         print(
-            f"UWAGA: dane modelu nagrano przy ~{rec_fps:.1f} FPS, a limit to {fps_limit} FPS."
+            f"WARNING: the model data was recorded at ~{rec_fps:.1f} FPS, but the limit is {fps_limit} FPS."
         )
 
     session = session_name or datetime.now().strftime("sensor_%Y%m%d_%H%M%S")
@@ -160,7 +160,7 @@ def run_session(
         else Counter()
     )
     stream_path, part = session_dir / "stream.npz", 1
-    while stream_path.exists():  # dogrywka do istniejącej sesji
+    while stream_path.exists():  # appending to an existing session
         part += 1
         stream_path = session_dir / f"stream_{part}.npz"
     meta_path = session_dir / ("meta.json" if part == 1 else f"meta_{part}.json")
@@ -198,16 +198,16 @@ def run_session(
     cv2.namedWindow(WIN, cv2.WINDOW_NORMAL)
     t_start = time.monotonic()
 
-    window: deque = deque(maxlen=seq_frames)  # (landmarks, t) ostatnich klatek ręki
-    history: deque = deque(maxlen=min_streak)  # (proba, landmarks okna, czasy okna)
-    pending: list[dict] = []  # okna czekające, aż dojdą dane z urządzenia
-    marks: deque = deque(maxlen=20)  # zapisane okna do zaznaczenia na wykresie
+    window: deque = deque(maxlen=seq_frames)  # (landmarks, t) of the latest hand frames
+    history: deque = deque(maxlen=min_streak)  # (probability, window landmarks, window times)
+    pending: list[dict] = []  # windows waiting for device data to arrive
+    marks: deque = deque(maxlen=20)  # saved windows to mark on the plot
     last_seen = -1e9
     paused = False
     none_on = record_none and none_idx is not None
     none_state, none_t, none_lm, none_ts = "wait", 0.0, [], []
     message, message_color, message_t = "", WHITE, -1e9
-    active: tuple[str, float] | None = None  # (gest, czas) do podświetlenia ręki
+    active: tuple[str, float] | None = None  # (gesture, time) for hand highlighting
     empty_windows = 0
 
     def say(text, color):
@@ -220,7 +220,7 @@ def run_session(
         )
 
     def flush(now, force=False):
-        """Zapisz okna, dla których urządzenie przysłało już dane do końca przedziału."""
+        """Save windows for which the device has already sent data up to the end of the interval."""
         nonlocal empty_windows
         last = sensor.last_time()
         done = []
@@ -233,7 +233,7 @@ def run_session(
             t, v = sensor.window(a, b)
             if len(t) == 0:
                 empty_windows += 1
-                say("Brak danych z urzadzenia w oknie - pominieto", RED)
+                say("No device data in window - skipped", RED)
                 continue
             samples.append(
                 SensorSample(
@@ -265,7 +265,7 @@ def run_session(
         while True:
             ok, frame = cap.read()
             if not ok:
-                raise RuntimeError("Brak obrazu z kamery")
+                raise RuntimeError("No camera image")
             if mirror:
                 frame = cv2.flip(frame, 1)
             now = time.monotonic()
@@ -276,13 +276,13 @@ def run_session(
             target = next((h for h in detected if h.side == hand), None)
 
             if target is not None:
-                if now - last_seen > rec.max_gap:  # ta sama logika co w recognizerze
+                if now - last_seen > rec.max_gap:  # same logic as in the recognizer
                     window.clear()
                     history.clear()
                 last_seen = now
                 window.append((target.landmarks, now))
                 fired = rec.update(hand, target.landmarks, now, aspect, mirror)
-                proba = rec.state[hand].proba
+                proba = rec.state[hand].attempt
                 if proba is not None:
                     lms, ts = zip(*window)
                     history.append((proba, lms, ts))
@@ -294,23 +294,23 @@ def run_session(
                     p = float(best[0][ki])
                     print(
                         f"[{time.strftime('%H:%M:%S')}] {by_id[fired].name} p={p:.2f}"
-                        + ("  (pauza - nie zapisano)" if paused else "")
+                        + ("  (paused - not saved)" if paused else "")
                     )
                     if not paused:
                         enqueue(best[1], best[2], fired, p)
                         say(
-                            f"Zapisano: {by_id[fired].name}  p={p:.2f}  (u = cofnij)",
+                            f"Saved: {by_id[fired].name}  p={p:.2f}  (u = undo)",
                             GREEN,
                         )
 
-                # --- brak gestu: losowa przerwa -> seq_frames klatek ---
+                # --- no gesture: random pause -> seq_frames frames ---
                 if none_on and not paused:
                     if none_state == "wait" and now >= none_t:
                         none_state = "record"
                     if none_state == "record":
                         p_gest = 0.0 if proba is None else 1.0 - float(proba[none_idx])
                         if fired is not None or p_gest >= none_reject:
-                            none_restart(now)  # w oknie mógł być gest - odrzucamy
+                            none_restart(now)  # there may have been a gesture in the window - reject it
                         else:
                             none_lm.append(target.landmarks)
                             none_ts.append(now)
@@ -324,7 +324,7 @@ def run_session(
             if active and now - active[1] > 1.5:
                 active = None
 
-            # --- rysowanie ---
+            # --- drawing ---
             for h in detected:
                 if h is not target:
                     draw_hand(frame, h.landmarks, (90, 90, 90), thickness=1)
@@ -348,8 +348,8 @@ def run_session(
             panel(frame, 0, 0, W, 60)
             put_text(
                 frame,
-                f"{'PAUZA' if paused else 'ZAPIS'}  |  sesja {session}  |  "
-                f"model {model_name}  |  reka {SIDE_PL[hand]}",
+                f"{'PAUSED' if paused else 'SAVING'}  |  session {session}  |  "
+                f"model {model_name}  |  hand {SIDE_PL[hand]}",
                 (20, 40),
                 ORANGE if paused else GREEN,
                 0.8,
@@ -360,7 +360,7 @@ def run_session(
             counts = Counter(s.label for s in samples)
             row_h, y0 = 34, 75
             panel(frame, 0, y0, 470, y0 + 60 + row_h * (len(shown) + 4))
-            for text, x in (("GEST", 15), ("SESJA", 262), ("LACZNIE", 360)):
+            for text, x in (("GESTURE", 15), ("SESSION", 262), ("TOTAL", 360)):
                 put_text(frame, text, (x, y0 + 28), GRAY, 0.55, 1, bg=None)
             for i, g in enumerate(shown):
                 y = y0 + 60 + row_h * i
@@ -371,17 +371,17 @@ def run_session(
             y = y0 + 60 + row_h * len(shown) + 5
             hz = sensor.rate()
             if sensor.alive:
-                dev = f"Urzadzenie: {hz:.0f} Hz, {sensor.channels or 0} kanalow"
+                dev = f"Device: {hz:.0f} Hz, {sensor.channels or 0} channels"
             else:
-                dev = "Urzadzenie: ROZLACZONE"
+                dev = "Device: DISCONNECTED"
             info = [
                 (dev, GREEN if sensor.alive and hz > 0 else RED),
                 (
-                    f"Brak gestu: {'WL' if none_on else 'WYL'}   okno {seq_frames} klatek",
+                    f"No gesture: {'ON' if none_on else 'OFF'}   window {seq_frames} frames",
                     GRAY,
                 ),
-                ("p: pauza   n: brak gestu wl/wyl   u: cofnij", GRAY),
-                ("d: debug   q: koniec", GRAY),
+                ("p: pause   n: no gesture on/off   u: undo", GRAY),
+                ("d: debug   q: quit", GRAY),
             ]
             for k, (text, col) in enumerate(info):
                 put_text(frame, text, (15, y + 26 * k), col, 0.5, 1, bg=None)
@@ -405,12 +405,12 @@ def run_session(
 
             if none_on and not paused and none_state == "record":
                 progress_bar(
-                    frame, len(none_lm) / seq_frames, GREEN, "Nagrywanie: brak gestu"
+                    frame, len(none_lm) / seq_frames, GREEN, "Recording: no gesture"
                 )
             if target is None:
                 put_text(
                     frame,
-                    f"Pokaz {SIDE_PL[hand].upper()} reke",
+                    f"Show {SIDE_PL[hand].upper()} hand",
                     (W // 2 - 100, H - 40),
                     ORANGE,
                     0.8,
@@ -418,7 +418,7 @@ def run_session(
             if not sensor.alive:
                 put_text(
                     frame,
-                    "Brak polaczenia z urzadzeniem!",
+                    "No connection to the device!",
                     (W // 2 - 220, H // 2),
                     RED,
                     1.0,
@@ -439,16 +439,16 @@ def run_session(
                 none_on = not none_on
                 none_restart(now)
             elif key == ord("u"):
-                # ostatni GEST (nie "brak gestu", który mógł się zapisać w międzyczasie)
+                # the last GESTURE (not "no gesture", which may have been saved in the meantime)
                 pend = [w for w in pending if w["label"] != none_id]
                 idx = [i for i, s in enumerate(samples) if s.label != none_id]
                 if pend:
                     pending.remove(pend[-1])
-                    say(f"Usunieto: {by_id[pend[-1]['label']].name}", ORANGE)
+                    say(f"Deleted: {by_id[pend[-1]['label']].name}", ORANGE)
                 elif idx:
                     s = samples.pop(idx[-1])
                     save_samples(samples_path, samples)
-                    say(f"Usunieto: {by_id[s.label].name}", ORANGE)
+                    say(f"Deleted: {by_id[s.label].name}", ORANGE)
             elif key == ord("d"):
                 debug = not debug
     finally:
@@ -457,7 +457,7 @@ def run_session(
         cv2.destroyAllWindows()
         for _ in range(5):
             cv2.waitKey(1)
-        # dociągnij dane dla ostatnich okien, zapisz cały strumień i meta
+        # pull data for the last windows, save the entire stream and the meta file
         deadline = time.monotonic() + 1.5
         while pending and sensor.alive and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -476,12 +476,12 @@ def run_session(
             json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8"
         )
 
-    print(f"Sesja {session}: {len(samples)} okien -> {samples_path}")
+    print(f"Session {session}: {len(samples)} windows -> {samples_path}")
     print(dict(Counter(s.label for s in samples)))
     print(
-        f"Strumień: {len(t)} odczytów, {meta['stream_hz']} Hz, "
-        f"{sensor.channels} kanałów -> {stream_path}"
+        f"Stream: {len(t)} readings, {meta['stream_hz']} Hz, "
+        f"{sensor.channels} channels -> {stream_path}"
     )
     if empty_windows:
-        print(f"UWAGA: {empty_windows} okien bez danych z urządzenia pominięto.")
+        print(f"WARNING: {empty_windows} windows without device data were skipped.")
     return session_dir

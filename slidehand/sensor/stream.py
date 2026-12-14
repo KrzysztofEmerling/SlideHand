@@ -1,17 +1,17 @@
-"""Odbiór danych z urządzenia (ESP32-S3) wystawionych na localhoście przez TCP.
+"""Receive data from the device (ESP32-S3) exposed on localhost over TCP.
 
-Każdy odczyt dostaje znacznik czasu komputera (time.monotonic) w chwili odbioru - ten sam
-zegar co klatki kamery, więc okna gestów z kamery można wyciąć ze strumienia urządzenia.
+Every reading gets a computer timestamp (time.monotonic) at the moment of reception - the same
+clock as the camera frames, so gesture windows from the camera can be cut out of the device stream.
 
-Format (tymczasowy - docelowego jeszcze nie znamy; zmiana tylko w parse_line):
-    jedna linia tekstu = jeden odczyt, liczby rozdzielone przecinkiem / średnikiem / spacją,
-    np. "0.12,-0.98,0.05,1.2,-3.4,0.7\\n". Linie, które nie są liczbami (logi ESP), są pomijane.
-    Liczba kanałów jest ustalana z pierwszej poprawnej linii; linie o innej długości są pomijane.
+Format (temporary - the target one is not known yet; change only in parse_line):
+    one line of text = one reading, numbers separated by commas / semicolons / spaces,
+    e.g. "0.12,-0.98,0.05,1.2,-3.4,0.7\\n". Lines that are not numbers (ESP logs) are skipped.
+    The number of channels is determined from the first valid line; lines with a different length are skipped.
 
-Czas: ESP po Wi-Fi często wysyła odczyty paczkami, więc czas odbioru bywa poszarpany. Jeśli
-urządzenie wysyła własny czas (np. millis() w pierwszej kolumnie -> time_col=0, time_scale=1e-3),
-czas odczytu = czas urządzenia + przesunięcie, gdzie przesunięcie = min(czas odbioru - czas
-urządzenia), czyli odczyt z najmniejszym opóźnieniem transmisji.
+Time: over Wi-Fi the ESP often sends readings in batches, so reception time can be jittery. If
+the device sends its own time (e.g. millis() in the first column -> time_col=0, time_scale=1e-3),
+the reading time = device time + offset, where offset = min(reception time - device time),
+i.e. the reading with the smallest transmission delay.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ _SPLIT = re.compile(r"[,;\s]+")
 
 
 def parse_line(line: bytes) -> np.ndarray | None:
-    """Jedna linia z urządzenia -> wektor kanałów (None = linia do pominięcia)."""
+    """One line from the device -> channel vector (None = line to skip)."""
     parts = [p for p in _SPLIT.split(line.decode("ascii", "ignore").strip()) if p]
     if not parts:
         return None
@@ -41,7 +41,7 @@ def parse_line(line: bytes) -> np.ndarray | None:
 
 
 class SensorStream:
-    """Klient TCP. Wątek w tle odbiera odczyty i trzyma cały strumień sesji w pamięci."""
+    """TCP client. A background thread receives readings and keeps the entire session stream in memory."""
 
     def __init__(
         self,
@@ -52,30 +52,30 @@ class SensorStream:
         time_scale: float = 1e-3,
         connect_timeout: float = 10.0,
     ):
-        """time_col - kolumna z czasem urządzenia (None = czas odbioru po stronie komputera).
-        time_scale - jednostka tej kolumny w sekundach (1e-3 dla millis(), 1e-6 dla micros())."""
+        """time_col - column with the device time (None = reception time on the computer side).
+        time_scale - unit of that column in seconds (1e-3 for millis(), 1e-6 for micros())."""
         self.host, self.port, self.parse = host, port, parse
         self.time_col, self.time_scale = time_col, time_scale
         deadline = time.monotonic() + connect_timeout
-        while True:  # urządzenie / mostek może wystartować chwilę później
+        while True:  # the device / bridge may start a moment later
             try:
                 self.sock = socket.create_connection((host, port), timeout=2.0)
                 break
             except OSError as e:
                 if time.monotonic() > deadline:
                     raise RuntimeError(
-                        f"Brak połączenia z urządzeniem tcp://{host}:{port} ({e})"
+                        f"Cannot connect to the device tcp://{host}:{port} ({e})"
                     ) from e
                 time.sleep(0.5)
         self.sock.settimeout(None)
         self._lock = threading.Lock()
-        self._t: list[float] = []  # czas urządzenia [s] albo czas odbioru
+        self._t: list[float] = []  # device time [s] or reception time
         self.values: list[np.ndarray] = []
         self.offset = (
             0.0 if time_col is None else None
-        )  # czas komputera - czas urządzenia
+        )  # computer time - device time
         self.channels: int | None = None
-        self.skipped = 0  # linie odrzucone (nie-liczby albo zła liczba kanałów)
+        self.skipped = 0  # rejected lines (non-numbers or a wrong number of channels)
         self.alive = True
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
@@ -107,7 +107,7 @@ class SensorStream:
                         self.channels = len(v)
                     if len(v) != self.channels or (self._t and td < self._t[-1]):
                         self.skipped += (
-                            1  # zła liczba kanałów albo czas się cofnął (reset ESP)
+                            1  # wrong number of channels or time went backwards (ESP reset)
                         )
                         continue
                     with self._lock:
@@ -124,7 +124,7 @@ class SensorStream:
             self.alive = False
 
     def window(self, t0: float, t1: float) -> tuple[np.ndarray, np.ndarray]:
-        """Odczyty z przedziału [t0, t1] -> (czasy (T,), wartości (T, C))."""
+        """Readings in the interval [t0, t1] -> (times (T,), values (T, C))."""
         with self._lock:
             off = self.offset or 0.0
             i, j = bisect_left(self._t, t0 - off), bisect_right(self._t, t1 - off)
@@ -135,7 +135,7 @@ class SensorStream:
         )
 
     def snapshot(self) -> tuple[np.ndarray, np.ndarray]:
-        """Cały strumień od połączenia."""
+        """The entire stream since connection."""
         with self._lock:
             off = self.offset or 0.0
             t, v = list(self._t), list(self.values)
@@ -145,7 +145,7 @@ class SensorStream:
         )
 
     def rate(self, sec: float = 1.0) -> float:
-        """Odczyty na sekundę z ostatnich `sec` sekund."""
+        """Readings per second over the last `sec` seconds."""
         now = time.monotonic()
         with self._lock:
             off = self.offset or 0.0
@@ -153,7 +153,7 @@ class SensorStream:
         return n / sec
 
     def last_time(self) -> float | None:
-        """Czas ostatniego odczytu (zegar komputera)."""
+        """Time of the last reading (computer clock)."""
         with self._lock:
             return self._t[-1] + (self.offset or 0.0) if self._t else None
 
@@ -175,14 +175,14 @@ class SensorStream:
 def preview(
     host: str = SENSOR_HOST, port: int = SENSOR_PORT, sec: float = 5.0, **kw
 ) -> np.ndarray:
-    """Połącz się na `sec` sekund i wypisz, co przychodzi (sprawdzenie formatu i częstotliwości)."""
+    """Connect for `sec` seconds and print what arrives (checking format and rate)."""
     with SensorStream(host, port, **kw) as s:
         time.sleep(sec)
         t, v = s.snapshot()
     print(
-        f"tcp://{host}:{port}: {len(t)} odczytów w {sec:.0f} s (~{len(t) / sec:.0f} Hz), "
-        f"kanały: {v.shape[1] if v.ndim == 2 else 0}, pominięte linie: {s.skipped}"
+        f"tcp://{host}:{port}: {len(t)} readings in {sec:.0f} s (~{len(t) / sec:.0f} Hz), "
+        f"channels: {v.shape[1] if v.ndim == 2 else 0}, skipped lines: {s.skipped}"
     )
     if len(v):
-        print("ostatnie odczyty:\n", v[-3:])
+        print("last readings:\n", v[-3:])
     return v

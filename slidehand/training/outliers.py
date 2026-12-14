@@ -1,4 +1,4 @@
-"""Wykrywanie prób swipe bez ruchu we właściwą stronę."""
+"""Detect swipe trials without movement in the correct direction."""
 
 from __future__ import annotations
 
@@ -8,15 +8,15 @@ from ..core.config import MIRROR_LEFT_TRAJECTORY
 from ..core.dataset import Sample
 from ..core.features import PALM, to_aspect
 
-MIN_SWIPE = 1.25  # zalecany próg, w rozmiarach dłoni
-DIRECTION = {"swipe_left": -1, "swipe_right": 1}  # prawa ręka, widok lustrzany
-TIPS = [8, 12, 16, 20]  # końce palców (bez kciuka)
+MIN_SWIPE = 1.25  # recommended threshold, in hand sizes
+DIRECTION = {"swipe_left": -1, "swipe_right": 1}  # right hand, mirror view
+TIPS = [8, 12, 16, 20]  # fingertips (without the thumb)
 
 
 def swipe_motion(s: Sample) -> float:
-    """Największe przesunięcie dłoni lub palców w stronę gestu, liczone od pierwszej klatki,
-    w rozmiarach dłoni. Palce są uwzględnione, żeby zaliczyć machnięcie samym nadgarstkiem.
-    Dla gestów bez kierunku zwraca nan."""
+    """Largest displacement of the palm or fingers toward the gesture, measured from the first
+    frame, in hand sizes. Fingers are included to count a flick of the wrist alone.
+    Returns nan for gestures without a direction."""
     if s.label not in DIRECTION:
         return float("nan")
     sign = DIRECTION[s.label]
@@ -29,15 +29,15 @@ def swipe_motion(s: Sample) -> float:
 
 
 def find_outliers(samples: list[Sample], min_swipe: float | None) -> np.ndarray:
-    """Maska prób swipe z ruchem mniejszym niż min_swipe (None = filtr wyłączony)."""
+    """Mask of swipe trials with movement smaller than min_swipe (None = filter disabled)."""
     if min_swipe is None:
         return np.zeros(len(samples), bool)
     return np.array([swipe_motion(s) < min_swipe for s in samples], bool)
 
 
 def random_outliers(samples: list[Sample], mask: np.ndarray, seed: int = 0) -> np.ndarray:
-    """Próba kontrolna: maska tylu samo losowych dobrych prób co w `mask`, z tych samych
-    sesji i gestów."""
+    """Control sample: a mask of as many random good trials as in `mask`, from the same
+    sessions and gestures."""
     rng = np.random.default_rng(seed)
     keys = np.array([f"{s.session}/{s.label}" for s in samples])
     out = np.zeros(len(samples), bool)

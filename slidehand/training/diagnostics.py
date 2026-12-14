@@ -1,4 +1,4 @@
-"""Kontrola jakości nagrań i porównanie osób (grup sesji). Nic nie zapisuje w data/ ani models/."""
+"""Recording quality inspection and comparison of people (session groups). Writes nothing to data/ or models/."""
 
 from __future__ import annotations
 
@@ -12,15 +12,15 @@ from ..core.features import PALM, to_aspect
 from .outliers import DIRECTION, MIN_SWIPE, swipe_motion
 from .training import AugConfig, build_dataset, rows, train
 
-# Progi "podejrzanej" próby (odległości w rozmiarach dłoni)
-FINGERS = [[0, *range(i, i + 4)] for i in (1, 5, 9, 13, 17)]  # do rysowania dłoni
-MAX_NONE = 3.0  # tak duże przesunięcie w "braku gestu" wygląda jak gest
-MAX_RETURN = 0.3  # część ruchu cofnięta przed końcem próby
-MAX_GAP = 0.25  # s przerwy między klatkami (zgubiona ręka)
+# Thresholds for a "suspicious" trial (distances in hand sizes)
+FINGERS = [[0, *range(i, i + 4)] for i in (1, 5, 9, 13, 17)]  # for drawing the hand
+MAX_NONE = 3.0  # such a large displacement in "no gesture" looks like a gesture
+MAX_RETURN = 0.3  # part of the movement reversed before the end of the trial
+MAX_GAP = 0.25  # s gap between frames (lost hand)
 
 
 def trajectory(s: Sample) -> np.ndarray:
-    """Ruch środka dłoni w poziomie względem pierwszej klatki, w rozmiarach dłoni."""
+    """Horizontal movement of the palm center relative to the first frame, in hand sizes."""
     w = to_aspect(s.landmarks, s.aspect, s.mirrored)
     size = np.linalg.norm(w[:, 9, :2] - w[:, 0, :2], axis=1).mean()
     x = w[:, PALM, 0].mean(axis=1)
@@ -28,7 +28,7 @@ def trajectory(s: Sample) -> np.ndarray:
 
 
 def sample_metrics(s: Sample) -> dict:
-    """Miary jednej próby."""
+    """Metrics of a single trial."""
     w = to_aspect(s.landmarks, s.aspect, s.mirrored)
     v = w[:, 9, :2] - w[:, 0, :2]
     a, b = w[:, 5, :2] - w[:, 0, :2], w[:, 17, :2] - w[:, 0, :2]
@@ -36,44 +36,44 @@ def sample_metrics(s: Sample) -> dict:
     dt = np.diff(s.times)
     xy = s.landmarks[..., :2]
     return {
-        "przesunięcie": float(t[-1]),
-        "zakres ruchu": float(np.ptp(t)),
-        "rozmiar dłoni": float(np.linalg.norm(v, axis=1).mean()),
-        "kąt dłoni [°]": float(np.degrees(np.arctan2(v[0, 0], -v[0, 1]))),
-        "strona dłoni": float(
+        "displacement": float(t[-1]),
+        "movement range": float(np.ptp(t)),
+        "hand size": float(np.linalg.norm(v, axis=1).mean()),
+        "hand angle [°]": float(np.degrees(np.arctan2(v[0, 0], -v[0, 1]))),
+        "hand side": float(
             np.mean(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0] > 0)
-        ),  # część klatek z dłonią zwróconą jedną stroną do kamery
+        ),  # fraction of frames with the palm facing one side of the camera
         "FPS": float(1 / np.median(dt)),
-        "max przerwa [s]": float(dt.max()),
-        "poza kadrem": float(((xy < 0) | (xy > 1)).any(axis=(1, 2)).mean()),
+        "max gap [s]": float(dt.max()),
+        "out of frame": float(((xy < 0) | (xy > 1)).any(axis=(1, 2)).mean()),
     }
 
 
 def problems(s: Sample, min_swipe: float = MIN_SWIPE) -> list[str]:
-    """Powody, dla których warto obejrzeć próbę (pusta lista = bez zastrzeżeń)."""
+    """Reasons to inspect a trial (an empty list = no concerns)."""
     m, out = sample_metrics(s), []
-    move, rng = m["przesunięcie"], m["zakres ruchu"]
+    move, rng = m["displacement"], m["movement range"]
     if s.label in DIRECTION:
         if swipe_motion(s) < min_swipe:
-            out.append("brak swipe")
+            out.append("no swipe")
         elif rng > 0 and (rng - abs(move)) / rng > MAX_RETURN:
-            out.append("powrót ręki")
+            out.append("hand returned")
     elif abs(move) > MAX_NONE:
-        out.append("brak gestu jak gest")
-    if m["max przerwa [s]"] > MAX_GAP:
-        out.append("zgubione klatki")
-    if m["poza kadrem"] > 0:
-        out.append("poza kadrem")
+        out.append("no gesture looks like a gesture")
+    if m["max gap [s]"] > MAX_GAP:
+        out.append("lost frames")
+    if m["out of frame"] > 0:
+        out.append("out of frame")
     return out
 
 
 def group_of(session: str, groups: dict) -> str | None:
-    """Nazwa grupy na podstawie początku nazwy sesji."""
+    """Group name based on the beginning of the session name."""
     return next((g for g, prefix in groups.items() if session.startswith(prefix)), None)
 
 
 def print_metrics(samples, labels):
-    """Mediany miar dla każdego gestu i sesji."""
+    """Metric medians for each gesture and session."""
     names = list(sample_metrics(samples[0]))
     print(f"{'':44s}" + "".join(f"{n:>17s}" for n in names))
     for label in labels:
@@ -86,7 +86,7 @@ def print_metrics(samples, labels):
 
 
 def print_problems(samples, min_swipe: float = MIN_SWIPE):
-    """Liczba podejrzanych prób w każdej sesji."""
+    """Number of suspicious trials in each session."""
     for ses in sorted({s.session for s in samples}):
         part = [problems(s, min_swipe) for s in samples if s.session == ses]
         cnt = Counter(p for ps in part for p in ps)
@@ -95,7 +95,7 @@ def print_problems(samples, min_swipe: float = MIN_SWIPE):
 
 
 def session_index(samples) -> list[int]:
-    """Numer każdej próby w jej sesji (od 0)."""
+    """Index of each trial within its session (from 0)."""
     seen = Counter()
     out = []
     for s in samples:
@@ -105,12 +105,12 @@ def session_index(samples) -> list[int]:
 
 
 def plot_outliers(samples, min_swipe: float = MIN_SWIPE, cols: int = 6):
-    """Podgląd prób swipe poniżej progu, od najsłabszej: dłoń od pierwszej klatki (jasna)
-    do ostatniej (ciemna), w widoku lustrzanym."""
+    """Preview of swipe trials below the threshold, weakest first: the hand from the first
+    frame (light) to the last (dark), in mirror view."""
     items = [(swipe_motion(s), k, s) for k, s in zip(session_index(samples), samples)]
     items = sorted((x for x in items if x[0] < min_swipe), key=lambda x: x[0])
     if not items:
-        print("Brak prób poniżej progu")
+        print("No trials below the threshold")
         return
     n_rows = -(-len(items) // cols)
     fig, axes = plt.subplots(
@@ -132,7 +132,7 @@ def plot_outliers(samples, min_swipe: float = MIN_SWIPE, cols: int = 6):
 
 
 def plot_trajectories(samples, labels, groups):
-    """Ruch w poziomie: wiersz = gest, kolumna = grupa, kolor = sesja."""
+    """Horizontal movement: row = gesture, column = group, color = session."""
     fig, axes = plt.subplots(
         len(labels),
         len(groups),
@@ -153,25 +153,25 @@ def plot_trajectories(samples, labels, groups):
                     ax.plot(np.median(T, axis=0), color=c, linewidth=2.5, label=ses)
             ax.set_title(f"{g}: {label}", loc="left")
             ax.legend(frameon=False, fontsize=7)
-        axes[-1, j].set_xlabel("klatka")
-    fig.supylabel("ruch w poziomie [rozmiary dłoni]")
+        axes[-1, j].set_xlabel("frame")
+    fig.supylabel("horizontal movement [hand sizes]")
     plt.tight_layout()
     plt.show()
 
 
 def feature_sets(samples, aug: AugConfig | None = None) -> dict:
-    """Ten sam zbiór w trzech wersjach: wszystkie cechy, sam kształt dłoni, sam ruch."""
+    """The same dataset in three versions: all features, hand shape only, movement only."""
     ds = build_dataset(samples, aug or AugConfig(aug2d_copies=5))
-    n_traj = ds["X"].shape[1] // 65 * 2  # na klatkę: 63 cechy kształtu + 2 ruchu
+    n_traj = ds["X"].shape[1] // 65 * 2  # per frame: 63 shape features + 2 movement features
     return {
-        "wszystkie": ds,
-        "kształt": {**ds, "X": ds["X"][:, :-n_traj]},
-        "ruch": {**ds, "X": ds["X"][:, -n_traj:]},
+        "all": ds,
+        "shape": {**ds, "X": ds["X"][:, :-n_traj]},
+        "movement": {**ds, "X": ds["X"][:, -n_traj:]},
     }
 
 
 def transfer_splits(samples, groups) -> dict:
-    """Podziały {opis: (trening, test)}: nowa sesja tej samej osoby oraz nowa osoba."""
+    """Splits {description: (train, test)}: a new session of the same person and a new person."""
     ses = np.array([s.session for s in samples])
     grp = np.array([group_of(s, groups) for s in ses])
     out = {}
@@ -184,7 +184,7 @@ def transfer_splits(samples, groups) -> dict:
     for g in groups:
         for h in groups:
             if g != h:
-                out[f"{g} -> {h} (inna osoba)"] = (
+                out[f"{g} -> {h} (other person)"] = (
                     np.flatnonzero(grp == g),
                     np.flatnonzero(grp == h),
                 )
@@ -192,7 +192,7 @@ def transfer_splits(samples, groups) -> dict:
 
 
 def evaluate(ds, split, classes, seeds=(0, 1, 2)):
-    """Średnia dokładność po `seeds` i liczba błędów każdej próby testowej {indeks: Counter}."""
+    """Mean accuracy over `seeds` and the error counts of each test trial {index: Counter}."""
     tr, te = split
     acc, errors = [], {}
     X, y = rows(ds, te, train=False)

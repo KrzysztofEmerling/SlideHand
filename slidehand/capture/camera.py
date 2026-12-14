@@ -1,4 +1,4 @@
-"""Kamera z opcjonalnym programowym limitem FPS."""
+"""Camera with an optional software FPS limit."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ import cv2
 
 
 class FpsLimitedCamera:
-    """Kamera z programowym limitem FPS. Klatki nadmiarowe są pobierane (grab) i odrzucane,
-    więc zwracana klatka jest zawsze świeża (bez opóźnienia z bufora kamery).
-    Rzeczywisty FPS nie przekroczy limitu, ale może być niższy, jeśli przetwarzanie nie nadąża."""
+    """Camera with a software FPS limit. Excess frames are grabbed and discarded,
+    so the returned frame is always fresh (without delay from the camera buffer).
+    The actual FPS will not exceed the limit, but may be lower if processing cannot keep up."""
 
     def __init__(self, cap: cv2.VideoCapture, fps: float):
         self.cap, self.interval = cap, 1.0 / fps
@@ -23,9 +23,9 @@ class FpsLimitedCamera:
             if not self.cap.grab():
                 return False, None
             now = time.monotonic()
-            if now >= self._next - 0.004:  # tolerancja na odstęp między klatkami kamery
+            if now >= self._next - 0.004:  # tolerance for intervals between camera frames
                 break
-        # równomierny harmonogram; po dużym opóźnieniu nie "nadrabiamy" seryjnie
+        # uniform schedule; after a long delay, do not attempt to "catch up" with consecutive frames
         self._next = max(self._next + self.interval, now + 0.5 * self.interval)
         return self.cap.retrieve()
 
@@ -39,12 +39,12 @@ class FpsLimitedCamera:
 def open_camera(
     index: int = 0, width: int = 1280, height: int = 720, fps: float | None = None
 ):
-    """fps - limit klatek na sekundę (None = bez limitu, tyle ile daje kamera)."""
+    """fps - frames per second limit (None = unlimited, as fast as the camera allows)."""
     cap = cv2.VideoCapture(index)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
     if not cap.isOpened():
-        raise RuntimeError(f"Nie można otworzyć kamery {index}")
+        raise RuntimeError(f"Cannot open camera {index}")
     if fps:
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         return FpsLimitedCamera(cap, fps)

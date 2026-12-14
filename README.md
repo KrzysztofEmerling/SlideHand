@@ -1,9 +1,9 @@
-# SlideHand – rozpoznawanie gestów dłoni z wykorzystaniem  MediaPipe
+# SlideHand – hand gesture recognition with MediaPipe
 
-Rozpoznawanie gestów na podstawie landmarków dłoni z MediaPipe Hand Landmarker.
-Każda ręka jest rozpoznawana osobno; jeden model obsługuje obie ręce (lewa jest odbijana lustrzanie) w demo przetwarzana jest jedynie prawa ręka.
+Recognizing hand gestures based on hand landmarks from MediaPipe Hand Landmarker.
+Each hand is recognized separately; one model is responsible for recognition of both hands (left is mirrored). In demo, only right hand is processed.
 
-## Instalacja
+## Installation
 
 ```bash
 python3 -m venv .venv
@@ -12,29 +12,29 @@ python3 -m venv .venv
 .venv/bin/jupyter lab
 ```
 
-## Dodawanie gestów
+## Adding gestures
 
-Dopisz gest w `config/gestures.json`, nagraj go w `1_zbieranie_danych.ipynb`,
-przetrenuj w `2_trening.ipynb`. Klasa `none` (brak gestu) jest potrzebna, żeby demo nie reagowało na
-przypadkowe ruchy – warto ją nagrywać z różnymi naturalnymi ruchami rąk.
+Add a gesture to `config/gestures.json`, record it using `1_data_collection.ipynb`,
+train with `2_training.ipynb`. Class `none` (no gesture) is required, so that the demo does not react to
+random moves - it's important to record it with different natural hand gestures.
 
-## Nagrywanie sesji: kamera jako nauczyciel
+## Recording sessions: the camera as a teacher
 
-`5_nagrywanie_sesji.ipynb` – urządzenie (ESP32-S3) wysyła dane po TCP na localhoście, a kamera
-z istniejącym modelem nadaje im etykiety. Klasa `none` jest nagrywana jak seria automatyczna
-w `1_zbieranie_danych.ipynb`. Wynik trafia do `data/sensor/<sesja>` i służy do trenowania
-docelowego modelu na danych z urządzenia.
+`5_session_recording.ipynb` – the device (ESP32-S3) sends data over TCP on localhost, and the camera
+with the existing model assigns labels to it. Class `none` is recorded like an automatic sequence
+in `1_data_collection.ipynb`. The result goes to `data/sensor/<session>` and is used to train
+the target model on data from the device.
 
-Format danych z urządzenia (tymczasowy): jedna linia tekstu = jeden odczyt, liczby rozdzielone
-przecinkiem; zmiana w `slidehand/sensor/stream.py` (`parse_line`).
-Udawane urządzenie do testów: `.venv/bin/python -m slidehand.sensor.fake_device --port 5555`.
+Device data format (temporary): one line of text = one reading, numbers separated by
+commas; change in `slidehand/sensor/stream.py` (`parse_line`).
+Fake device for testing: `.venv/bin/python -m slidehand.sensor.fake_device --port 5555`.
 
-## Struktura pakietu
+## Package structure
 
-- `slidehand/core` – konfiguracja, format danych, cechy, model Keras (wspólne)
-- `slidehand/capture` – kamera, MediaPipe, rysowanie
-- `slidehand/collection` – zbieranie danych (notatnik 1)
-- `slidehand/training` – augmentacja i trening (notatniki 2 i 4)
-- `slidehand/live` – rozpoznawanie na żywo i demo (notatnik 3)
-- `slidehand/sensor` – odbiór danych z urządzenia po TCP, format zapisu, udawane urządzenie
-- `slidehand/session` – nagrywanie sesji z kamerą jako nauczycielem (notatnik 5)
+- `slidehand/core` – configuration, data format, features, Keras model (shared)
+- `slidehand/capture` – camera, MediaPipe, drawing
+- `slidehand/collection` – data collection (notebook 1)
+- `slidehand/training` – augmentation and training (notebooks 2 and 4)
+- `slidehand/live` – live recognition and demo (notebook 3)
+- `slidehand/sensor` – receiving data from the device over TCP, save format, fake device
+- `slidehand/session` – recording sessions with the camera as a teacher (notebook 5)

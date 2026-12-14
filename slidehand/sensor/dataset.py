@@ -1,17 +1,17 @@
-"""Zapis i odczyt sesji z urządzenia (data/sensor), etykietowanych kamerą.
+"""Save and load sessions from the device (data/sensor), labeled by the camera.
 
-Struktura:
-    data/sensor/<sesja>/meta.json
-    data/sensor/<sesja>/samples.npz   okna z etykietami (nadpisywany po każdej próbie)
-        values     (N, Tmax, C) float32, dopełnione NaN - odczyty urządzenia
-        times      (N, Tmax)    float64, s od początku okna kamery (mogą być < 0 przez margines)
-        labels     (N,)         id gestu (z modelu kamery albo "none")
-        proba      (N,)         pewność modelu kamery dla etykiety (none: 1 - max p(gest))
-        start      (N,)         początek okna kamery, s od startu sesji
-        duration   (N,)         długość okna kamery [s]
-        landmarks  (N, F, 21, 3) okno landmarków z kamery (nauczyciel), F = seq_frames modelu
-    data/sensor/<sesja>/stream.npz    cały strumień sesji (do ponownego cięcia okien)
-        times (T,) s od startu sesji, values (T, C)
+Structure:
+    data/sensor/<session>/meta.json
+    data/sensor/<session>/samples.npz   labeled windows (overwritten after each trial)
+        values     (N, Tmax, C) float32, padded with NaN - device readings
+        times      (N, Tmax)    float64, s from the start of the camera window (may be < 0 due to the margin)
+        labels     (N,)         gesture id (from the camera model or "none")
+        proba      (N,)         camera model confidence for the label (none: 1 - max p(gesture))
+        start      (N,)         start of the camera window, s from session start
+        duration   (N,)         length of the camera window [s]
+        landmarks  (N, F, 21, 3) landmark window from the camera (teacher), F = model seq_frames
+    data/sensor/<session>/stream.npz    the entire session stream (for re-cutting windows)
+        times (T,) s from session start, values (T, C)
 """
 
 from __future__ import annotations

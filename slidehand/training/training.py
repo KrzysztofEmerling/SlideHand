@@ -1,4 +1,4 @@
-"""Przygotowanie zbioru z augmentacją, zapis do data/processed, walidacja krzyżowa i trening."""
+"""Dataset preparation with augmentation, saving to data/processed, cross-validation, and training."""
 
 from __future__ import annotations
 
@@ -22,26 +22,28 @@ from .outliers import find_outliers
 def load_training_samples(
     gesture_ids, seq_frames: int | None = None, hands=None, verbose=True
 ):
-    """Próby gestów z konfiguracji o jednej długości (domyślnie najczęstszej).
-    hands - np. ("Right",) aby wziąć tylko prawą rękę. Zwraca (samples, seq_frames)."""
+    """Load gesture samples from the configuration with a uniform sequence length
+    (the most common length by default).
+    hands - e.g. ("Right",) to include only the right hand.
+    Returns (samples, seq_frames)."""
     samples = [
         s
         for s in load_all()
         if s.label in gesture_ids and (not hands or s.hand in hands)
     ]
-    assert samples, "Brak danych - uruchom najpierw 1_zbieranie_danych.ipynb"
+    assert samples, "No data - run 1_data_collection.ipynb first"
     lengths = Counter(len(s.landmarks) for s in samples)
     seq_frames = seq_frames or lengths.most_common(1)[0][0]
     samples = [s for s in samples if len(s.landmarks) == seq_frames]
     if verbose:
         if len(lengths) > 1:
             print(
-                f"Pominięto próby o innej długości niż {seq_frames} klatek:",
+                f"Skipped samples with a length other than {seq_frames} frames:",
                 {n: c for n, c in lengths.items() if n != seq_frames},
             )
         print(
-            f"Prób: {len(samples)}, sesji: {len({s.session for s in samples})}, "
-            f"długość: {seq_frames} klatek, FPS nagrań: {recording_fps(samples):.1f}"
+            f"Samples: {len(samples)}, sessions: {len({s.session for s in samples})}, "
+            f"length: {seq_frames} frames, recording FPS: {recording_fps(samples):.1f}"
         )
         cnt = Counter(s.label for s in samples)
         for g in gesture_ids:
@@ -50,7 +52,7 @@ def load_training_samples(
 
 
 def recording_fps(samples: list[Sample]) -> float:
-    """Mediana rzeczywistego FPS nagrań (z czasów klatek)."""
+    """Median actual recording FPS (calculated from frame timestamps)."""
     return float(
         np.median(
             [
@@ -65,13 +67,13 @@ def recording_fps(samples: list[Sample]) -> float:
 @dataclass
 class AugConfig:
     rot_mode: str | None = (
-        None  # None | "random" | "grid" - obroty 3D (slidehand/augment.py)
+        None  # None | "random" | "grid" - 3D rotations (slidehand/augment.py)
     )
     rot_max_deg: float = 3.0
     rot_axes: tuple = ("x", "y")
-    rot_copies: int = 4  # tylko dla "random"
+    rot_copies: int = 4  # only for "random"
     aug2d_copies: int = (
-        0  # kopie z augmentacją 2D (obrót w płaszczyźnie, amplituda, szum)
+        0  # copies with 2D augmentation (in-plane rotation, scaling, noise)
     )
 
 
@@ -81,10 +83,12 @@ def build_dataset(
     seed: int = 0,
     min_swipe: float | None = None,
 ) -> dict:
-    """Cechy prób i ich augmentowanych kopii. Każdy wiersz pamięta, z której próby pochodzi
-    (`source`), więc walidacja może brać do treningu tylko kopie prób treningowych.
-    min_swipe - próby swipe ze słabszym ruchem (outliers.py) są oznaczane jako `outlier`
-    i pomijane w treningu; w teście zostają, żeby wyniki z filtrem i bez były porównywalne."""
+    """Extract features from samples and their augmented copies. Each row tracks
+    the original sample it came from (`source`), allowing validation to use only
+    copies of training samples for training.
+    min_swipe - swipe samples with weaker movement (outliers.py) are marked as `outlier`
+    and skipped during training; they remain in the test set so that results with and
+    without the filter are comparable."""
     rng = np.random.default_rng(seed)
     X, src, augmented = [], [], []
     for i, s in enumerate(samples):
@@ -122,7 +126,7 @@ def build_dataset(
 
 
 def save_dataset(ds: dict, name: str):
-    """Zapisuje zbiór do data/processed/<name>.npz."""
+    """Save the dataset to data/processed/<name>.npz."""
     path = PROCESSED_DIR / f"{name}.npz"
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
@@ -134,7 +138,7 @@ def save_dataset(ds: dict, name: str):
 def load_dataset(name: str) -> dict:
     d = np.load(PROCESSED_DIR / f"{name}.npz")
     return {
-        "outlier": np.zeros(len(d["y"]), bool),  # brak w starszych plikach
+        "outlier": np.zeros(len(d["y"]), bool),  # missing in older files
         **{k: d[k] for k in d.files if k != "aug"},
         "aug": json.loads(str(d["aug"])),
     }
@@ -142,20 +146,20 @@ def load_dataset(name: str) -> dict:
 
 def describe(ds: dict) -> str:
     n = int((~ds["augmented"]).sum())
-    text = f"{n} prób -> {len(ds['y'])} wektorów (x{len(ds['y']) / n:.0f}), wymiar cech {ds['X'].shape[1]}"
+    text = f"{n} samples -> {len(ds['y'])} feature vectors (x{len(ds['y']) / n:.0f}), feature dimension {ds['X'].shape[1]}"
     skipped = outlier_counts(ds)
-    return text + (f"\nPominięte w treningu: {skipped}" if skipped else "")
+    return text + (f"\nSkipped during training: {skipped}" if skipped else "")
 
 
 def outlier_counts(ds: dict) -> dict:
-    """Liczba prób pomijanych w treningu w każdej sesji."""
+    """Number of samples skipped during training in each session."""
     m = ds["outlier"] & ~ds["augmented"]
     return dict(sorted(Counter(ds["session"][m].tolist()).items()))
 
 
 def cv_splits(samples: list[Sample], n_splits: int = 5, seed: int = 0):
-    """Przy >= 3 sesjach podział po sesjach (GroupKFold), inaczej stratyfikowany losowy.
-    Indeksy dotyczą listy prób (nie wierszy zbioru). Zwraca (splits, opis)."""
+    """With >= 3 sessions, split by session (GroupKFold); otherwise use stratified random splits.
+    Indices refer to the sample list (not dataset rows). Returns (splits, description)."""
     labels = np.array([s.label for s in samples])
     groups = np.array([s.session for s in samples])
     n_sessions = len(set(groups))
@@ -163,29 +167,29 @@ def cv_splits(samples: list[Sample], n_splits: int = 5, seed: int = 0):
         cv = GroupKFold(min(n_splits, n_sessions))
         return list(
             cv.split(samples, labels, groups)
-        ), f"po sesjach ({cv.n_splits} foldy, test = nowa sesja)"
+        ), f"by session ({cv.n_splits} folds, test = unseen session)"
     n = max(2, min(n_splits, Counter(labels).most_common()[-1][1]))
     cv = StratifiedKFold(n, shuffle=True, random_state=seed)
     return list(
         cv.split(samples, labels)
-    ), f"losowa, {n} foldów (mniej niż 3 sesje - wynik optymistyczny)"
+    ), f"random, {n} folds (fewer than 3 sessions - optimistic result)"
 
 
 def rows(ds: dict, idx, train: bool):
-    """Wiersze zbioru dla prób `idx`: do treningu z kopiami i bez odstających,
-    do testu same oryginały (także odstające)."""
+    """Dataset rows for samples `idx`: for training, include copies and exclude outliers;
+    for testing, use only the original samples (including outliers)."""
     m = np.isin(ds["source"], idx) & (~ds["outlier"] if train else ~ds["augmented"])
     return ds["X"][m], ds["y"][m]
 
 
 def train(ds: dict, idx=None, classes=None, seed: int = 0, **kw) -> GestureModel:
-    """Trenuje model na próbach `idx` (None = wszystkie) razem z ich kopiami, bez odstających."""
+    """Train a model on samples `idx` (None = all samples) including their copies, excluding outliers."""
     X, y = rows(ds, ds["source"] if idx is None else idx, train=True)
     return GestureModel.train(X, y, classes, seed=seed, **kw)
 
 
 def rotate_test(samples, max_deg, axes=("x", "y"), seed=0):
-    """Próby obrócone o losowe kąty z [-max_deg, max_deg] na każdej osi (test odporności)."""
+    """Rotate samples by random angles in [-max_deg, max_deg] on each axis (robustness test)."""
     rng = np.random.default_rng(seed)
     return [
         rotate_sample(
@@ -201,9 +205,9 @@ class CVResult:
     fold_f1: list = field(default_factory=list)
     y_true: list = field(default_factory=list)
     y_pred: list = field(default_factory=list)
-    index: list = field(default_factory=list)  # numer próby dla y_true / y_pred
+    index: list = field(default_factory=list)  # trial index for y_true / y_pred
     train_sec: float = 0.0
-    rotated_acc: dict = field(default_factory=dict)  # kąt -> dokładność per fold
+    rotated_acc: dict = field(default_factory=dict)  # angle -> accuracy per fold
 
     @property
     def acc(self):
@@ -219,8 +223,8 @@ def cross_validate(
     test_angles=(),
     verbose=False,
 ) -> CVResult:
-    """Walidacja krzyżowa; augmentowane kopie trafiają tylko do treningu.
-    test_angles (wymaga samples) - dodatkowa ocena na próbach testowych obróconych do kąt."""
+    """Cross-validation; augmented copies are used only for training.
+    test_angles (requires samples) - additional evaluation on test samples rotated by each angle."""
     res = CVResult(rotated_acc={a: [] for a in test_angles})
     for k, (tr, te) in enumerate(splits):
         t0 = time.perf_counter()
@@ -232,7 +236,7 @@ def cross_validate(
         res.fold_f1.append(f1_score(yte, pred, average="macro"))
         res.y_true += list(yte)
         res.y_pred += list(pred)
-        res.index += np.sort(te).tolist()  # kolejność wierszy z rows()
+        res.index += np.sort(te).tolist()  # row order from rows()
         for a in test_angles:
             rot = rotate_test([samples[i] for i in te], a, seed=1000 + k)
             Xr = np.stack(
@@ -245,5 +249,5 @@ def cross_validate(
                 accuracy_score([s.label for s in rot], model.predict(Xr))
             )
         if verbose:
-            print(f"  fold {k + 1}/{len(splits)}: dokładność {res.fold_acc[-1]:.3f}")
+            print(f"  fold {k + 1}/{len(splits)}: accuracy {res.fold_acc[-1]:.3f}")
     return res
