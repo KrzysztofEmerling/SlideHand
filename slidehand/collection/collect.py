@@ -24,17 +24,25 @@ from datetime import datetime
 import cv2
 import numpy as np
 
-from .config import RAW_DIR, SEQ_FRAMES, Gesture
-from .dataset import Sample, load_all, load_series, save_series, write_session_meta
-from .tracker import (
+from ..capture.camera import open_camera
+from ..capture.tracker import (
     SIDE_PL,
     FpsCounter,
     Hand,
     HandTracker,
     draw_hand,
     draw_hand_box,
-    open_camera,
+    panel,
+    progress_bar,
     put_text,
+)
+from ..core.config import RAW_DIR, SEQ_FRAMES, Gesture
+from ..core.dataset import (
+    Sample,
+    load_all,
+    load_series,
+    save_series,
+    write_session_meta,
 )
 
 WIN = "SlideHand - zbieranie danych"
@@ -45,8 +53,8 @@ ORANGE = (0, 140, 255)
 GRAY = (150, 150, 150)
 WHITE = (255, 255, 255)
 
-KEYS_UP = {ord("w"), 65362, 2490368, 0x260000}
-KEYS_DOWN = {ord("s"), 65364, 2621440, 0x280000}
+KEYS_UP = {ord("w"), 65362, 2490368}
+KEYS_DOWN = {ord("s"), 65364, 2621440}
 
 
 def _pick_hand(hands: list[Hand], side: str) -> Hand | None:
@@ -55,21 +63,6 @@ def _pick_hand(hands: list[Hand], side: str) -> Hand | None:
         if h.side == side:
             return h
     return None
-
-
-def _progress_bar(frame, frac, color, label=""):
-    h, w = frame.shape[:2]
-    frac = min(max(frac, 0.0), 1.0)
-    cv2.rectangle(frame, (0, h - 26), (w, h), (40, 40, 40), -1)
-    cv2.rectangle(frame, (0, h - 26), (int(w * frac), h), color, -1)
-    if label:
-        put_text(frame, label, (12, h - 6), (0, 0, 0), 0.6, 2, bg=None)
-
-
-def _panel(frame, x0, y0, x1, y1, alpha=0.55):
-    overlay = frame.copy()
-    cv2.rectangle(overlay, (x0, y0), (x1, y1), (20, 20, 20), -1)
-    cv2.addWeighted(overlay, alpha, frame, 1 - alpha, 0, dst=frame)
 
 
 def run_collection(
@@ -194,9 +187,7 @@ def run_collection(
                     rec_lm.append(target.landmarks)
                     rec_t.append(now)
                     last_hand_t = now
-                elif (
-                    now - last_hand_t > max_missing_sec
-                ): 
+                elif now - last_hand_t > max_missing_sec:
                     auto_wait = random.uniform(*auto_gap)
                     set_state("auto_wait")
                 if state == "auto_record" and len(rec_lm) >= seq_frames:
@@ -235,7 +226,7 @@ def run_collection(
                 draw_hand(frame, h.landmarks, color, highlight=active and recording)
                 draw_hand_box(frame, h)
 
-            _panel(frame, 0, 0, W, 95)
+            panel(frame, 0, 0, W, 95)
             put_text(
                 frame,
                 f"{g.name}  -  reka {SIDE_PL[side].upper()}",
@@ -250,7 +241,7 @@ def run_collection(
             # menu po lewej
             counts = Counter(s.label for s in samples if s.hand == side)
             row_h, x0, y0 = 34, 0, 110
-            _panel(frame, x0, y0, 470, y0 + 60 + row_h * (len(gestures) + 5))
+            panel(frame, x0, y0, 470, y0 + 60 + row_h * (len(gestures) + 5))
             for text, x in (("GEST", 15), ("SESJA", 262), ("LACZNIE", 360)):
                 put_text(frame, text, (x, y0 + 28), (200, 200, 200), 0.55, 1, bg=None)
             for i, gg in enumerate(gestures):
@@ -291,7 +282,7 @@ def run_collection(
                 )
 
             if state == "countdown":
-                _progress_bar(
+                progress_bar(
                     frame,
                     elapsed / delay_sec,
                     YELLOW,
@@ -299,7 +290,7 @@ def run_collection(
                 )
             elif state == "record":
                 cv2.rectangle(frame, (0, 0), (W - 1, H - 1), GREEN, 10)
-                _progress_bar(
+                progress_bar(
                     frame,
                     len(rec_lm) / seq_frames,
                     GREEN,
@@ -311,7 +302,7 @@ def run_collection(
                     )
             elif state in ("auto_wait", "auto_record"):
                 part = len(rec_lm) / seq_frames if state == "auto_record" else 0.0
-                _progress_bar(
+                progress_bar(
                     frame,
                     (auto_done + part) / auto_count,
                     GREEN,

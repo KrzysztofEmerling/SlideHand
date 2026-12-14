@@ -11,19 +11,19 @@ import time
 
 import cv2
 
-from .config import DEFAULT_MODEL_NAME, load_gestures
-from .model import GestureModel
-from .recognizer import GestureRecognizer
-from .tracker import (
+from ..capture.camera import open_camera
+from ..capture.tracker import (
     SIDE_PL,
     FpsCounter,
     HandTracker,
     draw_hand,
     draw_hand_box,
     hand_bbox,
-    open_camera,
     put_text,
 )
+from ..core.config import DEFAULT_MODEL_NAME, load_gestures
+from ..core.model import GestureModel
+from .recognizer import GestureRecognizer
 
 WIN = "SlideHand - demo"
 

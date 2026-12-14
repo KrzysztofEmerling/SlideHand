@@ -6,12 +6,15 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = (
+    Path(__file__).resolve().parents[2]
+)  # slidehand/core/config.py -> katalog projektu
 
 CONFIG_DIR = ROOT / "config"
 DATA_DIR = ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"  # surowe nagrania landmarków (katalog na sesję)
 PROCESSED_DIR = DATA_DIR / "processed"  # cechy gotowe do treningu
+SENSOR_DIR = DATA_DIR / "sensor"  # sesje z urządzenia (ESP32-S3) etykietowane kamerą
 MODELS_DIR = ROOT / "models"
 MEDIAPIPE_DIR = MODELS_DIR / "mediapipe"  # model MediaPipe hand_landmarker.task
 GESTURE_MODELS_DIR = MODELS_DIR / "gestures"  # wytrenowane klasyfikatory gestów
@@ -60,5 +63,10 @@ def load_gestures(path: Path = GESTURES_FILE) -> tuple[list[Gesture], str]:
 
 
 def ensure_dirs() -> None:
-    for d in (RAW_DIR, PROCESSED_DIR, MEDIAPIPE_DIR, GESTURE_MODELS_DIR):
+    for d in (RAW_DIR, PROCESSED_DIR, SENSOR_DIR, MEDIAPIPE_DIR, GESTURE_MODELS_DIR):
         d.mkdir(parents=True, exist_ok=True)
+
+
+# --- Urządzenie (ESP32-S3) wystawione na localhoście przez TCP ---
+SENSOR_HOST = "127.0.0.1"
+SENSOR_PORT = 5555

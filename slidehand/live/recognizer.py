@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .features import sequence_features
-from .model import GestureModel
+from ..core.features import sequence_features
+from ..core.model import GestureModel
 
 
 @dataclass

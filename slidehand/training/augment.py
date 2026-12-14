@@ -17,8 +17,8 @@ from dataclasses import replace
 
 import numpy as np
 
-from .dataset import Sample
-from .features import PALM
+from ..core.dataset import Sample
+from ..core.features import PALM
 
 _AXIS = {"x": 0, "y": 1, "z": 2}
 

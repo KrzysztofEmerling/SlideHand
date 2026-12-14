@@ -11,10 +11,10 @@ import os
 from pathlib import Path
 
 os.environ.setdefault("KERAS_BACKEND", "jax")
-import keras  # noqa: E402
-import numpy as np  # noqa: E402
+import keras
+import numpy as np
 
-from .config import GESTURE_MODELS_DIR  # noqa: E402
+from .config import GESTURE_MODELS_DIR
 
 
 def model_path(name: str | Path) -> Path:

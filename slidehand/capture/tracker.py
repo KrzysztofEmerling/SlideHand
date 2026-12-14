@@ -9,10 +9,11 @@ from dataclasses import dataclass
 import cv2
 import mediapipe as mp
 import numpy as np
-from mediapipe.tasks.python.core.base_options import BaseOptions
 from mediapipe.tasks.python import vision
+from mediapipe.tasks.python.core.base_options import BaseOptions
 
-from .config import HAND_LANDMARKER_PATH, HAND_LANDMARKER_URL
+from ..core.config import HAND_LANDMARKER_PATH, HAND_LANDMARKER_URL
+from .camera import open_camera
 
 HAND_CONNECTIONS = [
     (c.start, c.end) for c in vision.HandLandmarksConnections.HAND_CONNECTIONS
@@ -140,7 +141,7 @@ BOX_TEXT_COLOR = (255, 255, 255)
 
 def draw_hand_box(
     frame,
-    hand: "Hand",
+    hand: Hand,
     color=None,
     extra: str = "",
     thickness: int = 2,
@@ -216,48 +217,21 @@ def put_text(
     )
 
 
-class FpsLimitedCamera:
-    """Kamera z programowym limitem FPS. Klatki nadmiarowe są pobierane (grab) i odrzucane,
-    więc zwracana klatka jest zawsze świeża (bez opóźnienia z bufora kamery).
-    Rzeczywisty FPS nie przekroczy limitu, ale może być niższy, jeśli przetwarzanie nie nadąża."""
-
-    def __init__(self, cap: cv2.VideoCapture, fps: float):
-        self.cap, self.interval = cap, 1.0 / fps
-        self._next = None
-
-    def read(self):
-        if self._next is None:
-            self._next = time.monotonic()
-        while True:
-            if not self.cap.grab():
-                return False, None
-            now = time.monotonic()
-            if now >= self._next - 0.004:  # tolerancja na odstęp między klatkami kamery
-                break
-        # równomierny harmonogram; po dużym opóźnieniu nie "nadrabiamy" seryjnie
-        self._next = max(self._next + self.interval, now + 0.5 * self.interval)
-        return self.cap.retrieve()
-
-    def release(self):
-        self.cap.release()
-
-    def __getattr__(self, name):
-        return getattr(self.cap, name)
+def progress_bar(frame, frac, color, label=""):
+    """Pasek postępu na dole klatki."""
+    h, w = frame.shape[:2]
+    frac = min(max(frac, 0.0), 1.0)
+    cv2.rectangle(frame, (0, h - 26), (w, h), (40, 40, 40), -1)
+    cv2.rectangle(frame, (0, h - 26), (int(w * frac), h), color, -1)
+    if label:
+        put_text(frame, label, (12, h - 6), (0, 0, 0), 0.6, 2, bg=None)
 
 
-def open_camera(
-    index: int = 0, width: int = 1280, height: int = 720, fps: float | None = None
-):
-    """fps - limit klatek na sekundę (None = bez limitu, tyle ile daje kamera)."""
-    cap = cv2.VideoCapture(index)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-    if not cap.isOpened():
-        raise RuntimeError(f"Nie można otworzyć kamery {index}")
-    if fps:
-        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        return FpsLimitedCamera(cap, fps)
-    return cap
+def panel(frame, x0, y0, x1, y1, alpha=0.55):
+    """Półprzezroczyste ciemne tło pod tekst."""
+    overlay = frame.copy()
+    cv2.rectangle(overlay, (x0, y0), (x1, y1), (20, 20, 20), -1)
+    cv2.addWeighted(overlay, alpha, frame, 1 - alpha, 0, dst=frame)
 
 
 def check_handedness(

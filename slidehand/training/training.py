@@ -11,11 +11,12 @@ import numpy as np
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import GroupKFold, StratifiedKFold
 
+from ..core.config import PROCESSED_DIR
+from ..core.dataset import Sample, load_all
+from ..core.features import sequence_features
+from ..core.model import GestureModel
 from .augment import rotate_sample, rotation_angles
-from .config import PROCESSED_DIR
-from .dataset import Sample, load_all
-from .features import sequence_features
-from .model import GestureModel
+from .outliers import find_outliers
 
 
 def load_training_samples(
@@ -75,10 +76,15 @@ class AugConfig:
 
 
 def build_dataset(
-    samples: list[Sample], aug: AugConfig = AugConfig(), seed: int = 0
+    samples: list[Sample],
+    aug: AugConfig = AugConfig(),
+    seed: int = 0,
+    min_swipe: float | None = None,
 ) -> dict:
     """Cechy prób i ich augmentowanych kopii. Każdy wiersz pamięta, z której próby pochodzi
-    (`source`), więc walidacja może brać do treningu tylko kopie prób treningowych."""
+    (`source`), więc walidacja może brać do treningu tylko kopie prób treningowych.
+    min_swipe - próby swipe ze słabszym ruchem (outliers.py) są oznaczane jako `outlier`
+    i pomijane w treningu; w teście zostają, żeby wyniki z filtrem i bez były porównywalne."""
     rng = np.random.default_rng(seed)
     X, src, augmented = [], [], []
     for i, s in enumerate(samples):
@@ -109,6 +115,7 @@ def build_dataset(
         "y": np.array([s.label for s in samples])[src],
         "source": src,
         "augmented": np.array(augmented),
+        "outlier": find_outliers(samples, min_swipe)[src],
         "session": np.array([s.session for s in samples])[src],
         "aug": asdict(aug),
     }
@@ -127,6 +134,7 @@ def save_dataset(ds: dict, name: str):
 def load_dataset(name: str) -> dict:
     d = np.load(PROCESSED_DIR / f"{name}.npz")
     return {
+        "outlier": np.zeros(len(d["y"]), bool),  # brak w starszych plikach
         **{k: d[k] for k in d.files if k != "aug"},
         "aug": json.loads(str(d["aug"])),
     }
@@ -134,7 +142,15 @@ def load_dataset(name: str) -> dict:
 
 def describe(ds: dict) -> str:
     n = int((~ds["augmented"]).sum())
-    return f"{n} prób -> {len(ds['y'])} wektorów (x{len(ds['y']) / n:.0f}), wymiar cech {ds['X'].shape[1]}"
+    text = f"{n} prób -> {len(ds['y'])} wektorów (x{len(ds['y']) / n:.0f}), wymiar cech {ds['X'].shape[1]}"
+    skipped = outlier_counts(ds)
+    return text + (f"\nPominięte w treningu: {skipped}" if skipped else "")
+
+
+def outlier_counts(ds: dict) -> dict:
+    """Liczba prób pomijanych w treningu w każdej sesji."""
+    m = ds["outlier"] & ~ds["augmented"]
+    return dict(sorted(Counter(ds["session"][m].tolist()).items()))
 
 
 def cv_splits(samples: list[Sample], n_splits: int = 5, seed: int = 0):
@@ -156,14 +172,15 @@ def cv_splits(samples: list[Sample], n_splits: int = 5, seed: int = 0):
 
 
 def rows(ds: dict, idx, train: bool):
-    """Wiersze zbioru dla prób `idx`: do treningu z kopiami, do testu same oryginały."""
-    m = np.isin(ds["source"], idx) & (True if train else ~ds["augmented"])
+    """Wiersze zbioru dla prób `idx`: do treningu z kopiami i bez odstających,
+    do testu same oryginały (także odstające)."""
+    m = np.isin(ds["source"], idx) & (~ds["outlier"] if train else ~ds["augmented"])
     return ds["X"][m], ds["y"][m]
 
 
 def train(ds: dict, idx=None, classes=None, seed: int = 0, **kw) -> GestureModel:
-    """Trenuje model na próbach `idx` (None = wszystkie) razem z ich kopiami."""
-    X, y = (ds["X"], ds["y"]) if idx is None else rows(ds, idx, train=True)
+    """Trenuje model na próbach `idx` (None = wszystkie) razem z ich kopiami, bez odstających."""
+    X, y = rows(ds, ds["source"] if idx is None else idx, train=True)
     return GestureModel.train(X, y, classes, seed=seed, **kw)
 
 
@@ -184,6 +201,7 @@ class CVResult:
     fold_f1: list = field(default_factory=list)
     y_true: list = field(default_factory=list)
     y_pred: list = field(default_factory=list)
+    index: list = field(default_factory=list)  # numer próby dla y_true / y_pred
     train_sec: float = 0.0
     rotated_acc: dict = field(default_factory=dict)  # kąt -> dokładność per fold
 
@@ -214,6 +232,7 @@ def cross_validate(
         res.fold_f1.append(f1_score(yte, pred, average="macro"))
         res.y_true += list(yte)
         res.y_pred += list(pred)
+        res.index += np.sort(te).tolist()  # kolejność wierszy z rows()
         for a in test_angles:
             rot = rotate_test([samples[i] for i in te], a, seed=1000 + k)
             Xr = np.stack(
