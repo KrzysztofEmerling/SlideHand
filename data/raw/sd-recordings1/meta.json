@@ -1,0 +1,14 @@
+{
+  "created": "2026-12-21T00:03:17",
+  "gestures": [
+    "none",
+    "swipe_left",
+    "swipe_right"
+  ],
+  "seq_frames": 12,
+  "delay_sec": 1.5,
+  "hand": "Right",
+  "mirrored": true,
+  "swap_handedness": true,
+  "fps_limit": 15
+}
