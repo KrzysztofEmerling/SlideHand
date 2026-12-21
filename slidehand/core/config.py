@@ -45,6 +45,7 @@ class Gesture:
     name: str
     instruction: str
     color: tuple[int, int, int]  # BGR
+    opposite: str | None = None  # gesture in the opposite direction (blocked during the opposite cooldown)
 
 
 def load_gestures(path: Path = GESTURES_FILE) -> tuple[list[Gesture], str]:
@@ -56,6 +57,7 @@ def load_gestures(path: Path = GESTURES_FILE) -> tuple[list[Gesture], str]:
             g["name"],
             g.get("instruction", ""),
             tuple(g.get("color", [255, 255, 255])),
+            g.get("opposite"),
         )
         for g in cfg["gestures"]
     ]
@@ -70,3 +72,5 @@ def ensure_dirs() -> None:
 # --- Device (ESP32-S3) exposed on localhost over TCP ---
 SENSOR_HOST = "127.0.0.1"
 SENSOR_PORT = 5555
+SENSOR_MARKER_SEC = 0.5  # marker in the recorded session stream every 0.5 s
+SENSOR_WINDOW_READINGS = 200  # default window length for sensor training

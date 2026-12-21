@@ -29,6 +29,11 @@ Device data format (temporary): one line of text = one reading, numbers separate
 commas; change in `slidehand/sensor/stream.py` (`parse_line`).
 Fake device for testing: `.venv/bin/python -m slidehand.sensor.fake_device --port 5555`.
 
+`stream.npz` in `data/sensor/<session>` keeps the whole TCP stream with markers every 0.5 s
+and gesture events from the camera (trigger time, label, confidence and the camera window).
+`8_sensor_training.ipynb` shows how to build training data from it in continuous mode
+(padded sessions with a label per reading) or as fixed windows of 200 readings with one label.
+
 ## Package structure
 
 - `slidehand/core` – configuration, data format, features, Keras model (shared)
@@ -36,5 +41,5 @@ Fake device for testing: `.venv/bin/python -m slidehand.sensor.fake_device --por
 - `slidehand/collection` – data collection (notebook 1)
 - `slidehand/training` – augmentation and training (notebooks 2 and 4)
 - `slidehand/live` – live recognition and demo (notebook 3)
-- `slidehand/sensor` – receiving data from the device over TCP, save format, fake device
+- `slidehand/sensor` – receiving data from the device over TCP, save format, fake device, training datasets (continuous/windows)
 - `slidehand/session` – recording sessions with the camera as a teacher (notebook 5)
