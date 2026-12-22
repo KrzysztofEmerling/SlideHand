@@ -7,8 +7,14 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ..core.config import load_gestures
 from ..core.features import sequence_features
 from ..core.model import GestureModel
+
+
+def _opposite_pairs() -> dict[str, str]:
+    gestures, _ = load_gestures()
+    return {g.id: g.opposite for g in gestures if g.opposite}
 
 
 @dataclass
@@ -19,6 +25,8 @@ class _HandState:
     streak: int = 0
     last_fired_label: str | None = None
     last_fired_t: float = -1e9
+    last_trigger_label: str | None = None
+    last_trigger_t: float = -1e9
     attempt: np.ndarray | None = None
 
 
@@ -28,7 +36,8 @@ class GestureRecognizer:
     A gesture is "triggered" when a class other than the no-gesture class
     has a probability >= threshold for min_streak consecutive frames.
     After triggering, a cooldown applies; the same gesture cannot be triggered
-    again until the hand transitions to another state.
+    again until the hand transitions to another state. After a gesture in one
+    direction, its opposite is ignored for opposite_cooldown seconds.
     """
 
     def __init__(
@@ -39,6 +48,8 @@ class GestureRecognizer:
         min_streak: int = 4,
         cooldown: float = 1.0,
         max_gap: float = 0.3,
+        opposite_cooldown: float = 2.0,
+        opposites: dict[str, str] | None = None,
     ):
         self.model = model
         self.classes = model.classes
@@ -51,6 +62,8 @@ class GestureRecognizer:
         self.min_streak = min_streak
         self.cooldown = cooldown
         self.max_gap = max_gap
+        self.opposite_cooldown = opposite_cooldown
+        self.opposites = _opposite_pairs() if opposites is None else dict(opposites)
         self.state: dict[str, _HandState] = {
             s: _HandState(buf=deque(maxlen=self.seq_frames)) for s in ("Right", "Left")
         }
@@ -70,6 +83,7 @@ class GestureRecognizer:
             st.streak = 0
             st.streak_label = None
             st.last_fired_label = None
+            st.last_trigger_label = None
         st.last_seen = t
         st.buf.append(landmarks)
 
@@ -95,6 +109,17 @@ class GestureRecognizer:
                 )
             return None
 
+        opp = self.opposites.get(label)
+        if (
+            opp is not None
+            and st.last_trigger_label == opp
+            and t - st.last_trigger_t < self.opposite_cooldown
+        ):
+            # opposite direction right after a movement - do not count it
+            st.streak = 0
+            st.streak_label = None
+            return None
+
         st.streak = st.streak + 1 if label == st.streak_label else 1
         st.streak_label = label
         if (
@@ -104,6 +129,8 @@ class GestureRecognizer:
         ):
             st.last_fired_label = label
             st.last_fired_t = t
+            st.last_trigger_label = label
+            st.last_trigger_t = t
             return label
         return None
 

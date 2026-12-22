@@ -38,6 +38,11 @@ After recording complete sessions with `5_session_recording.ipynb` (`data/sensor
    - **Variant B (`cnn_gru_proto`)**: dual-branch CNN + GRU + learnable prototypes
 2. Run `9_model_evaluation.ipynb` – compares both models side-by-side (Accuracy, Macro-F1, ECE, false triggers on `none`, per-session breakdown, McNemar test, latency, and Variant B prototype visualization).
 
+`stream.npz` in `data/sensor/<session>` keeps the whole TCP stream with markers every 0.5 s
+and gesture events from the camera (trigger time, label, confidence and the camera window).
+`8_sensor_training.ipynb` shows how to build training data from it in continuous mode
+(padded sessions with a label per reading) or as fixed windows of 200 readings with one label.
+
 ## Package structure
 
 - `slidehand/core` – configuration, data format, features, Keras model (shared)
@@ -45,6 +50,6 @@ After recording complete sessions with `5_session_recording.ipynb` (`data/sensor
 - `slidehand/collection` – data collection (notebook 1)
 - `slidehand/training` – augmentation and training (notebooks 2 and 4)
 - `slidehand/live` – live recognition and demo (notebook 3)
-- `slidehand/sensor` – receiving data from the device over TCP, save format, fake device
+- `slidehand/sensor` – receiving data from the device over TCP, save format, fake device, training datasets (continuous/windows)
 - `slidehand/session` – recording sessions with the camera as a teacher (notebook 5)
 - `slidehand/multimodal` – paired ESP32-S3 + video dataset, Variant A & B models, CV training, and evaluation (notebooks 8 and 9)

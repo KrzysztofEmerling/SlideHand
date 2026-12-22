@@ -3,7 +3,7 @@
   "none_id": "none",
   "gestures": [
     {"id": "none",        "name": "No gesture",  "instruction": "Hold your hand freely, move it slightly, make random movements", "color": [160, 160, 160]},
-    {"id": "swipe_left",  "name": "Forward", "instruction": "After the START signal, move your wrist, move your hand toward the other hand",  "color": [200, 0, 200]},
-    {"id": "swipe_right", "name": "Back", "instruction": "After the START signal, make a strong wrist movement away from you", "color": [220, 220, 0]}
+    {"id": "swipe_left",  "name": "Forward", "instruction": "After the START signal, move your wrist, move your hand toward the other hand",  "color": [200, 0, 200], "opposite": "swipe_right"},
+    {"id": "swipe_right", "name": "Back", "instruction": "After the START signal, make a strong wrist movement away from you", "color": [220, 220, 0], "opposite": "swipe_left"}
   ]
 }

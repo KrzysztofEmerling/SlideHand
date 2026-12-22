@@ -40,6 +40,7 @@ def run_demo(
     threshold: float = 0.8,
     min_streak: int = 4,
     cooldown: float = 1.0,
+    opposite_cooldown: float = 2.0,
     debug: bool = False,
     fps_limit: float | None = None,
     hands=("Right",),
@@ -50,11 +51,19 @@ def run_demo(
     The remaining hands are only drawn in gray and ignored.
     mirror - whether to mirror the camera image.
     fps_limit - FPS limit (None = unlimited); should match the FPS used when recording the data.
-    on_gesture(side, gesture_id) - optional callback (e.g. for controlling slides)."""
+    on_gesture(side, gesture_id) - optional callback (e.g. for controlling slides).
+    opposite_cooldown - how many seconds after a gesture the opposite direction is ignored [s]."""
     gestures, none_id = load_gestures()
     by_id = {g.id: g for g in gestures}
     model = GestureModel.load(model_name)
-    rec = GestureRecognizer(model, none_id, threshold, min_streak, cooldown)
+    rec = GestureRecognizer(
+        model,
+        none_id,
+        threshold,
+        min_streak,
+        cooldown,
+        opposite_cooldown=opposite_cooldown,
+    )
     rec_fps = model.meta.get("recording_fps")
     if rec_fps and (fps_limit or 0) and abs(fps_limit - rec_fps) / rec_fps > 0.15:
         print(

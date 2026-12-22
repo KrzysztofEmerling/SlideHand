@@ -46,6 +46,7 @@ from ..core.config import (
     DEFAULT_MODEL_NAME,
     SENSOR_DIR,
     SENSOR_HOST,
+    SENSOR_MARKER_SEC,
     SENSOR_PORT,
     load_gestures,
 )
@@ -111,10 +112,12 @@ def run_session(
     sensor_time_col: int | None = None,
     sensor_time_scale: float = 1e-3,
     sensor_offset: float = 0.0,
+    marker_step: float = SENSOR_MARKER_SEC,
     margin: float = 0.2,
     threshold: float = 0.9,
     min_streak: int = 4,
     cooldown: float = 1.0,
+    opposite_cooldown: float = 2.0,
     record_none: bool = True,
     none_gap: tuple[float, float] = (0.2, 1.8),
     none_reject: float = 0.5,
@@ -128,8 +131,10 @@ def run_session(
     sensor_time_col / sensor_time_scale - the device time column and its unit
         (None = reception time on the computer side).
     sensor_offset - device data delay relative to the camera [s] (+ = device is later).
+    marker_step - marker interval in the recorded stream [s] (0.5 s by default).
     margin - how many seconds to cut from the stream before and after the camera window.
     threshold / min_streak / cooldown - gesture trigger rules, as in the demo.
+    opposite_cooldown - how many seconds after a gesture the opposite direction is ignored [s].
     record_none - whether to record "no gesture" from the start (the n key toggles it).
     none_gap - random pause [s] between "no gesture" trials.
     none_reject - reject a "no gesture" window when p(any gesture) >= this value.
@@ -138,7 +143,14 @@ def run_session(
     gestures, none_id = load_gestures()
     by_id = {g.id: g for g in gestures}
     model = GestureModel.load(model_name)
-    rec = GestureRecognizer(model, none_id, threshold, min_streak, cooldown)
+    rec = GestureRecognizer(
+        model,
+        none_id,
+        threshold,
+        min_streak,
+        cooldown,
+        opposite_cooldown=opposite_cooldown,
+    )
     seq_frames = rec.seq_frames
     none_idx = model.classes.index(none_id) if none_id in model.classes else None
     shown = [g for g in gestures if g.id in model.classes]
@@ -171,6 +183,7 @@ def run_session(
         "threshold": threshold,
         "min_streak": min_streak,
         "cooldown": cooldown,
+        "opposite_cooldown": opposite_cooldown,
         "seq_frames": seq_frames,
         "margin": margin,
         "none_gap": list(none_gap),
@@ -183,6 +196,7 @@ def run_session(
         "sensor_time_col": sensor_time_col,
         "sensor_time_scale": sensor_time_scale,
         "sensor_offset": sensor_offset,
+        "marker_step": marker_step,
         "stream_file": stream_path.name,
     }
 
@@ -202,6 +216,10 @@ def run_session(
     history: deque = deque(maxlen=min_streak)  # (probability, window landmarks, window times)
     pending: list[dict] = []  # windows waiting for device data to arrive
     marks: deque = deque(maxlen=20)  # saved windows to mark on the plot
+    markers: list[float] = []  # marker times [s] from session start, every marker_step
+    next_marker = 0.0
+    events: list[dict] = []  # saved gesture events (time, label, camera window)
+    samples_at_start = len(samples)
     last_seen = -1e9
     paused = False
     none_on = record_none and none_idx is not None
@@ -214,9 +232,16 @@ def run_session(
         nonlocal message, message_color, message_t
         message, message_color, message_t = text, color, time.monotonic()
 
-    def enqueue(lms, ts, label, p):
+    def enqueue(lms, ts, label, p, event=None):
         pending.append(
-            {"label": label, "p": p, "lms": np.stack(lms), "t0": ts[0], "t1": ts[-1]}
+            {
+                "label": label,
+                "p": p,
+                "lms": np.stack(lms),
+                "t0": ts[0],
+                "t1": ts[-1],
+                "event": event,
+            }
         )
 
     def flush(now, force=False):
@@ -247,6 +272,8 @@ def run_session(
                     session,
                 )
             )
+            if w["event"] is not None:
+                events.append(w["event"])
             g = by_id.get(w["label"])
             marks.append((w["t0"], w["t1"], g.color if g else WHITE))
         if done:
@@ -269,6 +296,11 @@ def run_session(
             if mirror:
                 frame = cv2.flip(frame, 1)
             now = time.monotonic()
+            elapsed = now - t_start
+            if marker_step > 0:
+                while elapsed >= next_marker:
+                    markers.append(next_marker)
+                    next_marker += marker_step
             H, W = frame.shape[:2]
             aspect = W / H
             meta.setdefault("aspect", aspect)
@@ -298,7 +330,16 @@ def run_session(
                         + ("  (paused - not saved)" if paused else "")
                     )
                     if not paused:
-                        enqueue(best[1], best[2], fired, p)
+                        cam_t0 = best[2][0] - t_start
+                        cam_dur = best[2][-1] - best[2][0]
+                        event = {
+                            "label": fired,
+                            "proba": p,
+                            "time": now - t_start,
+                            "start": cam_t0,
+                            "duration": cam_dur,
+                        }
+                        enqueue(best[1], best[2], fired, p, event=event)
                         say(
                             f"Saved: {by_id[fired].name}  p={p:.2f}  (u = undo)",
                             GREEN,
@@ -346,20 +387,32 @@ def run_session(
                             frame, f"{c}: {p:.2f}", (x0, y0 + 25 + 22 * i), WHITE, 0.5
                         )
 
-            panel(frame, 0, 0, W, 60)
+            counts = Counter(s.label for s in samples)
+            cur_counts = Counter(s.label for s in samples[samples_at_start:])
+            panel(frame, 0, 0, W, 92)
             put_text(
                 frame,
                 f"{'PAUSED' if paused else 'SAVING'}  |  session {session}  |  "
                 f"model {model_name}  |  hand {SIDE_PL[hand]}",
-                (20, 40),
+                (20, 34),
                 ORANGE if paused else GREEN,
                 0.8,
                 2,
                 bg=None,
             )
+            put_text(
+                frame,
+                f"Session: {elapsed:6.1f} s   |   swipe_left: "
+                f"{cur_counts.get('swipe_left', 0)}   swipe_right: "
+                f"{cur_counts.get('swipe_right', 0)}",
+                (20, 74),
+                WHITE,
+                0.7,
+                2,
+                bg=None,
+            )
 
-            counts = Counter(s.label for s in samples)
-            row_h, y0 = 34, 75
+            row_h, y0 = 34, 105
             panel(frame, 0, y0, 470, y0 + 60 + row_h * (len(shown) + 4))
             for text, x in (("GESTURE", 15), ("SESSION", 262), ("TOTAL", 360)):
                 put_text(frame, text, (x, y0 + 28), GRAY, 0.55, 1, bg=None)
@@ -398,7 +451,7 @@ def run_session(
                 now,
                 plot_sec,
                 W - pw - 10,
-                70,
+                100,
                 pw,
                 ph,
                 marks,
@@ -448,11 +501,14 @@ def run_session(
                     say(f"Deleted: {by_id[pend[-1]['label']].name}", ORANGE)
                 elif idx:
                     s = samples.pop(idx[-1])
+                    if events:
+                        events.pop()
                     save_samples(samples_path, samples)
                     say(f"Deleted: {by_id[s.label].name}", ORANGE)
             elif key == ord("d"):
                 debug = not debug
     finally:
+        session_duration = time.monotonic() - t_start
         cap.release()
         tracker.close()
         cv2.destroyAllWindows()
@@ -466,19 +522,44 @@ def run_session(
         flush(time.monotonic(), force=True)
         sensor.close()
         t, v = sensor.snapshot()
-        save_stream(stream_path, t - sensor_offset - t_start, v)
+        if marker_step > 0:
+            while next_marker <= session_duration:
+                markers.append(next_marker)
+                next_marker += marker_step
+        save_stream(
+            stream_path,
+            t - sensor_offset - t_start,
+            v,
+            markers=markers,
+            gesture_times=[e["time"] for e in events],
+            gesture_labels=[e["label"] for e in events],
+            gesture_proba=[e["proba"] for e in events],
+            gesture_starts=[e["start"] for e in events],
+            gesture_durations=[e["duration"] for e in events],
+        )
+        event_counts = Counter(e["label"] for e in events)
         meta.update(
             channels=sensor.channels,
             stream_readings=len(t),
             stream_hz=round((len(t) - 1) / (t[-1] - t[0]), 1) if len(t) > 1 else 0,
             skipped_lines=sensor.skipped,
+            duration_sec=round(session_duration, 3),
+            marker_count=len(markers),
+            gesture_events=len(events),
+            gesture_counts=dict(event_counts),
         )
         meta_path.write_text(
             json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8"
         )
 
+    session_counts = Counter(s.label for s in samples[samples_at_start:])
     print(f"Session {session}: {len(samples)} windows -> {samples_path}")
     print(dict(Counter(s.label for s in samples)))
+    print(
+        f"Duration: {session_duration:.1f} s, markers: {len(markers)} every "
+        f"{marker_step:g} s, swipe_left: {session_counts.get('swipe_left', 0)}, "
+        f"swipe_right: {session_counts.get('swipe_right', 0)}"
+    )
     print(
         f"Stream: {len(t)} readings, {meta['stream_hz']} Hz, "
         f"{sensor.channels} channels -> {stream_path}"

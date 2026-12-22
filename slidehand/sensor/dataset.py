@@ -10,8 +10,16 @@ Structure:
         start      (N,)         start of the camera window, s from session start
         duration   (N,)         length of the camera window [s]
         landmarks  (N, F, 21, 3) landmark window from the camera (teacher), F = model seq_frames
-    data/sensor/<session>/stream.npz    the entire session stream (for re-cutting windows)
-        times (T,) s from session start, values (T, C)
+    data/sensor/<session>/stream.npz    the entire session stream (raw TCP readings for training)
+        times            (T,)   s from session start
+        values           (T, C) device readings
+        markers          (M,)   s from session start, every 0.5 s (including 0)
+        gesture_times    (E,)   s from session start - moment the camera model triggered a gesture
+        gesture_labels   (E,)   gesture id
+        gesture_proba    (E,)   camera model confidence
+        gesture_starts   (E,)   s - start of the camera window that triggered the gesture
+        gesture_durations (E,)  s - length of that camera window
+    Older stream files contain only times and values; load_recording fills the rest with empty arrays.
 """
 
 from __future__ import annotations
@@ -90,11 +98,106 @@ def load_all_sensor(sensor_dir: Path = SENSOR_DIR) -> list[SensorSample]:
     return samples
 
 
-def save_stream(path: Path, times: np.ndarray, values: np.ndarray) -> None:
+def _stream_files(session_dir: Path) -> list[Path]:
+    """stream.npz, stream_2.npz, ... in recording order."""
+    files = list(session_dir.glob("stream*.npz"))
+
+    def part(p: Path) -> int:
+        return int(p.stem.split("_")[1]) if "_" in p.stem else 1
+
+    return sorted(files, key=part)
+
+
+@dataclass
+class SensorRecording:
+    """A continuous recording from one stream.npz file (one part of a session)."""
+
+    times: np.ndarray  # (T,) s from session start
+    values: np.ndarray  # (T, C)
+    markers: np.ndarray  # (M,) s from session start
+    gesture_times: np.ndarray  # (E,) s from session start
+    gesture_labels: list[str]  # (E,)
+    gesture_proba: np.ndarray  # (E,)
+    gesture_starts: np.ndarray  # (E,) s from session start
+    gesture_durations: np.ndarray  # (E,) s
+    session: str = ""
+
+
+def save_stream(
+    path: Path,
+    times: np.ndarray,
+    values: np.ndarray,
+    markers=None,
+    gesture_times=None,
+    gesture_labels=None,
+    gesture_proba=None,
+    gesture_starts=None,
+    gesture_durations=None,
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(path, times=times, values=values)
+    empty = np.zeros(0, np.float64)
+    np.savez_compressed(
+        path,
+        times=np.asarray(times, np.float64),
+        values=np.asarray(values, np.float32),
+        markers=empty if markers is None else np.asarray(markers, np.float64),
+        gesture_times=empty if gesture_times is None else np.asarray(gesture_times, np.float64),
+        gesture_labels=np.asarray([] if gesture_labels is None else gesture_labels, str),
+        gesture_proba=empty if gesture_proba is None else np.asarray(gesture_proba, np.float32),
+        gesture_starts=empty if gesture_starts is None else np.asarray(gesture_starts, np.float64),
+        gesture_durations=(
+            empty if gesture_durations is None else np.asarray(gesture_durations, np.float64)
+        ),
+    )
 
 
 def load_stream(path: Path) -> tuple[np.ndarray, np.ndarray]:
     d = np.load(path, allow_pickle=False)
     return d["times"], d["values"]
+
+
+def load_recording(path: Path, session: str = "") -> SensorRecording:
+    """Load one stream.npz (also older files without markers/gestures)."""
+    d = np.load(path, allow_pickle=False)
+    empty = np.zeros(0, np.float64)
+
+    def get(name, default):
+        return d[name] if name in d.files else default
+
+    labels = get("gesture_labels", np.asarray([], str))
+    return SensorRecording(
+        times=d["times"],
+        values=d["values"],
+        markers=get("markers", empty),
+        gesture_times=get("gesture_times", empty),
+        gesture_labels=[str(x) for x in labels],
+        gesture_proba=get("gesture_proba", empty),
+        gesture_starts=get("gesture_starts", empty),
+        gesture_durations=get("gesture_durations", empty),
+        session=session or path.parent.name,
+    )
+
+
+def load_recording_parts(session_dir: Path) -> list[SensorRecording]:
+    """All stream files of a session in recording order."""
+    return [
+        load_recording(f, Path(session_dir).name) for f in _stream_files(Path(session_dir))
+    ]
+
+
+def load_recordings(sensor_dir: Path = SENSOR_DIR, sessions=None) -> list[SensorRecording]:
+    """Continuous recordings from data/sensor (all sessions or selected names)."""
+    root = Path(sensor_dir)
+    if not root.exists():
+        return []
+    if sessions is None:
+        dirs = sorted(p for p in root.iterdir() if p.is_dir())
+    elif isinstance(sessions, (str, Path)):
+        dirs = [root / sessions]
+    else:
+        dirs = [root / s for s in sessions]
+    out = []
+    for d in dirs:
+        if d.is_dir():
+            out += load_recording_parts(d)
+    return out
