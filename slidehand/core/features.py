@@ -58,8 +58,24 @@ def sequence_features(
     return window_features(win, side)
 
 
-def window_features(win: np.ndarray, side: str) -> np.ndarray:
-    """win: (n, 21, 3) in the coordinate system after to_aspect. Returns a 1D feature vector."""
+def sequence_frame_features(
+    lms: np.ndarray,
+    side: str,
+    aspect: float,
+    mirrored: bool = True,
+    n: int = WINDOW_FRAMES,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Raw MediaPipe landmarks (F, 21, 3) -> per-frame features (n, 65). rng != None -> augmentation."""
+    win = resample_frames(to_aspect(lms, aspect, mirrored), n)
+    if rng is not None:
+        win = augment_window(win, rng)
+    return window_sequence_features(win, side)
+
+
+def window_sequence_features(win: np.ndarray, side: str) -> np.ndarray:
+    """win: (n, 21, 3) in the coordinate system after to_aspect.
+    Returns (n, 65): per frame [hand shape (63), palm center trajectory (2)]."""
     wrist = win[:, 0:1, :]
     rel = win - wrist
     size = np.linalg.norm(
@@ -75,7 +91,19 @@ def window_features(win: np.ndarray, side: str) -> np.ndarray:
     if side == "Left" and MIRROR_LEFT_TRAJECTORY:
         traj[:, 0] *= -1
 
-    return np.concatenate([shape.reshape(-1), traj.reshape(-1)]).astype(np.float32)
+    return np.concatenate([shape.reshape(len(win), -1), traj], axis=1).astype(np.float32)
+
+
+def window_features(win: np.ndarray, side: str) -> np.ndarray:
+    """win: (n, 21, 3) in the coordinate system after to_aspect. Returns a 1D feature vector."""
+    seq = window_sequence_features(win, side)
+    return np.concatenate([seq[:, :-2].reshape(-1), seq[:, -2:].reshape(-1)]).astype(
+        np.float32
+    )
+
+
+def frame_feature_dim() -> int:
+    return 21 * 3 + 2
 
 
 def feature_dim(n: int = WINDOW_FRAMES) -> int:

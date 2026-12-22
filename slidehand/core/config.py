@@ -18,6 +18,7 @@ SENSOR_DIR = DATA_DIR / "sensor"  # device sessions (ESP32-S3) labeled by the ca
 MODELS_DIR = ROOT / "models"
 MEDIAPIPE_DIR = MODELS_DIR / "mediapipe"  # MediaPipe hand_landmarker.task model
 GESTURE_MODELS_DIR = MODELS_DIR / "gestures"  # trained gesture classifiers
+MULTIMODAL_MODELS_DIR = MODELS_DIR / "multimodal"  # ESP32-S3 + video models
 
 GESTURES_FILE = CONFIG_DIR / "gestures.json"
 HAND_LANDMARKER_PATH = MEDIAPIPE_DIR / "hand_landmarker.task"
@@ -32,6 +33,7 @@ DEFAULT_MODEL_NAME = "gestures"  # models/gestures/<name>.keras
 # --- For feature extraction, the sequence is resampled to WINDOW_FRAMES frames.
 SEQ_FRAMES = 45  # approx. 1.5 s at 30 FPS
 WINDOW_FRAMES = 20
+SENSOR_WINDOW_STEPS = 100  # ESP32-S3 stream resampled to fixed steps per gesture window
 
 # Movement direction relative to the hand: True -> the left hand's trajectory is mirrored like its shape,
 # so "toward the other hand" means the same for both hands (right: left, left: right).
@@ -63,7 +65,14 @@ def load_gestures(path: Path = GESTURES_FILE) -> tuple[list[Gesture], str]:
 
 
 def ensure_dirs() -> None:
-    for d in (RAW_DIR, PROCESSED_DIR, SENSOR_DIR, MEDIAPIPE_DIR, GESTURE_MODELS_DIR):
+    for d in (
+        RAW_DIR,
+        PROCESSED_DIR,
+        SENSOR_DIR,
+        MEDIAPIPE_DIR,
+        GESTURE_MODELS_DIR,
+        MULTIMODAL_MODELS_DIR,
+    ):
         d.mkdir(parents=True, exist_ok=True)
 
 

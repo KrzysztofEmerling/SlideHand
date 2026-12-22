@@ -271,6 +271,7 @@ def run_session(
             now = time.monotonic()
             H, W = frame.shape[:2]
             aspect = W / H
+            meta.setdefault("aspect", aspect)
             detected = tracker.process(frame)
             fps.tick()
             target = next((h for h in detected if h.side == hand), None)

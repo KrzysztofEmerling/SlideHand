@@ -5,6 +5,7 @@ data/raw/*
 data/processed/*
 data/sensor/*
 models/gestures/*
+models/multimodal/*
 models/mediapipe/*
 !**/.gitkeep
 .DS_Store

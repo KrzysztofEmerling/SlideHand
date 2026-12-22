@@ -29,6 +29,15 @@ Device data format (temporary): one line of text = one reading, numbers separate
 commas; change in `slidehand/sensor/stream.py` (`parse_line`).
 Fake device for testing: `.venv/bin/python -m slidehand.sensor.fake_device --port 5555`.
 
+## Multimodal training & model comparison (ESP32-S3 + video)
+
+After recording complete sessions with `5_session_recording.ipynb` (`data/sensor/<session>`):
+
+1. Run `8_multimodal_training.ipynb` – aligns paired ESP32-S3 + MediaPipe landmark windows into a shared dataset (`data/processed/<RUN_NAME>.npz`), cross-validates both architectures on the exact same session splits, and saves `.keras` models to `models/multimodal/`:
+   - **Variant A (`cnn_mlp`)**: dual-branch 1D-CNN + MLP
+   - **Variant B (`cnn_gru_proto`)**: dual-branch CNN + GRU + learnable prototypes
+2. Run `9_model_evaluation.ipynb` – compares both models side-by-side (Accuracy, Macro-F1, ECE, false triggers on `none`, per-session breakdown, McNemar test, latency, and Variant B prototype visualization).
+
 ## Package structure
 
 - `slidehand/core` – configuration, data format, features, Keras model (shared)
@@ -38,3 +47,4 @@ Fake device for testing: `.venv/bin/python -m slidehand.sensor.fake_device --por
 - `slidehand/live` – live recognition and demo (notebook 3)
 - `slidehand/sensor` – receiving data from the device over TCP, save format, fake device
 - `slidehand/session` – recording sessions with the camera as a teacher (notebook 5)
+- `slidehand/multimodal` – paired ESP32-S3 + video dataset, Variant A & B models, CV training, and evaluation (notebooks 8 and 9)
